@@ -55,7 +55,7 @@ void GOKZTopRecords_OnPluginStart()
 
 	AddCommandListener(Command_Tier, "sm_tier");
 	AddCommandListener(Command_ShowPB, "sm_pb");
-	AddCommandListener(Command_ShowPB, "sm_gpb");
+	RegConsoleCmd("sm_gpb", Command_ShowGlobalPB, "Show your GOKZ.TOP personal bests for the current map and mode.");
 }
 
 void GOKZTopRecords_OnClientConnected(int client)
@@ -83,6 +83,11 @@ public Action Command_Tier(int client, const char[] command, int argc)
 
 	RequestTier(client);
 	return Plugin_Handled;
+}
+
+public Action Command_ShowGlobalPB(int client, int argc)
+{
+	return Command_ShowPB(client, "sm_gpb", argc);
 }
 
 public Action Command_ShowPB(int client, const char[] command, int argc)

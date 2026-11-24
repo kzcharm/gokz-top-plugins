@@ -5,15 +5,17 @@ void ShowRateMenuMain(int client)
 	char overallLine[96];
 	char gameplayLine[96];
 	char visualsLine[96];
-	BuildMenuSummaryLine("Overall", gF_CurrentMapOverallAvg, gI_CurrentMapReviewsCount, overallLine, sizeof(overallLine), true);
-	BuildMenuSummaryLine("Gameplay", gF_CurrentMapGameplayAvg, gI_CurrentMapGameplayCount, gameplayLine, sizeof(gameplayLine));
-	BuildMenuSummaryLine("Visuals", gF_CurrentMapVisualsAvg, gI_CurrentMapVisualsCount, visualsLine, sizeof(visualsLine));
+	BuildMenuSummaryLine(client, ReviewAspect_Overall, gF_CurrentMapOverallAvg, gI_CurrentMapReviewsCount, overallLine, sizeof(overallLine), true);
+	BuildMenuSummaryLine(client, ReviewAspect_Gameplay, gF_CurrentMapGameplayAvg, gI_CurrentMapGameplayCount, gameplayLine, sizeof(gameplayLine));
+	BuildMenuSummaryLine(client, ReviewAspect_Visuals, gF_CurrentMapVisualsAvg, gI_CurrentMapVisualsCount, visualsLine, sizeof(visualsLine));
 
 	char title[384];
 	Format(
 		title,
 		sizeof(title),
-		"GOKZ.TOP - Rate %s\n%s\n%s\n%s\nComments: %d",
+		"%T",
+		"Reviews Menu - Summary",
+		client,
 		gC_CurrentMapName,
 		overallLine,
 		gameplayLine,
@@ -356,8 +358,10 @@ void BuildStarsFloat(float rating, char[] out, int maxlen)
 	BuildStarsInt(RoundToNearest(rating), out, maxlen);
 }
 
-void BuildMenuSummaryLine(const char[] label, float rating, int ratingCount, char[] out, int maxlen, bool includeCount = false)
+void BuildMenuSummaryLine(int client, int aspect, float rating, int ratingCount, char[] out, int maxlen, bool includeCount = false)
 {
+	char label[32];
+	GetAspectLabel(client, aspect, label, sizeof(label));
 	char stars[32];
 	BuildStarsFloat(rating < 0.0 ? 0.0 : rating, stars, sizeof(stars));
 

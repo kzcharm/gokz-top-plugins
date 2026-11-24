@@ -15,10 +15,10 @@
 	}
 	"Reviews Summary - Overall"
 	{
-		"#format"	"{1:f},{2:s},{3:d}"
-		"en"		"{grey}Overall: {default}{1:.1f}{grey} {default}{2}{grey} ({default}{3}{grey} reviews)"
-		"ru"		"{grey}Общая оценка: {default}{1:.1f}{grey} {default}{2}{grey} ({default}{3}{grey} отзывов)"
-		"chi"		"{grey}综合评分：{default}{1:.1f}{grey} {default}{2}{grey}（{default}{3}{grey} 条评价）"
+		"#format"	"{1:s},{2:s},{3:d}"
+		"en"		"{grey}Overall: {default}{1}{grey} {default}{2}{grey} ({default}{3}{grey} reviews)"
+		"ru"		"{grey}Общая оценка: {default}{1}{grey} {default}{2}{grey} ({default}{3}{grey} отзывов)"
+		"chi"		"{grey}综合评分：{default}{1}{grey} {default}{2}{grey}（{default}{3}{grey} 条评价）"
 	}
 	"Reviews Summary - Comments"
 	{
@@ -33,6 +33,13 @@
 		"en"		"{grey}No gokz.top reviews yet for {default}{1}{grey}."
 		"ru"		"{grey}Для {default}{1}{grey} пока нет отзывов на gokz.top."
 		"chi"		"{grey}{default}{1}{grey} 暂时还没有 gokz.top 评价。"
+	}
+	"Reviews Menu - Summary"
+	{
+		"#format"	"{1:s},{2:s},{3:s},{4:s},{5:d}"
+		"en"		"GOKZ.TOP - Rate {1}\n{2}\n{3}\n{4}\nComments: {5}"
+		"ru"		"GOKZ.TOP - Оценить {1}\n{2}\n{3}\n{4}\nКомментариев: {5}"
+		"chi"		"GOKZ.TOP - 评价 {1}\n{2}\n{3}\n{4}\n评论数：{5}"
 	}
 	"Reviews Menu - Overall"
 	{

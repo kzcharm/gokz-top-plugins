@@ -131,48 +131,29 @@ void PrintCurrentMapSummary(int client)
 	}
 
 	ReviewPrintToChat(client, "%t", "Reviews Summary - Header", gC_CurrentMapName);
-	PrintMapSummaryRatingLine(client, "Overall", gF_CurrentMapOverallAvg, gI_CurrentMapReviewsCount, true);
-	PrintMapSummaryRatingLine(client, "Gameplay", gF_CurrentMapGameplayAvg, gI_CurrentMapGameplayCount, false);
-	PrintMapSummaryRatingLine(client, "Visuals", gF_CurrentMapVisualsAvg, gI_CurrentMapVisualsCount, false);
+	char stars[32];
+	BuildStarsFloat(gF_CurrentMapOverallAvg, stars, sizeof(stars));
+	char ratingText[16];
+	FormatEx(ratingText, sizeof(ratingText), "%.1f", gF_CurrentMapOverallAvg);
+	ReviewPrintToChat(client, "%t", "Reviews Summary - Overall", ratingText, stars, gI_CurrentMapReviewsCount);
+	PrintMapSummaryRatingLine(client, ReviewAspect_Gameplay, gF_CurrentMapGameplayAvg, gI_CurrentMapGameplayCount);
+	PrintMapSummaryRatingLine(client, ReviewAspect_Visuals, gF_CurrentMapVisualsAvg, gI_CurrentMapVisualsCount);
 	ReviewPrintToChat(client, "%t", "Reviews Summary - Comments", gI_CurrentMapCommentsCount);
 }
 
-void PrintMapSummaryRatingLine(int client, const char[] label, float rating, int ratingCount, bool includeCount)
+void PrintMapSummaryRatingLine(int client, int aspect, float rating, int ratingCount)
 {
-	char stars[32];
-	char ratingText[16];
-
+	char label[32], stars[32];
+	GetAspectLabel(client, aspect, label, sizeof(label));
 	if (rating < 0.0 || ratingCount <= 0)
 	{
 		BuildStarsInt(0, stars, sizeof(stars));
-		if (includeCount)
-		{
-			ReviewPrintToChat(client, "{grey}%s: {default}%s{grey} ({default}%d{grey} reviews)", label, stars, gI_CurrentMapReviewsCount);
-		}
-		else
-		{
-			ReviewPrintToChat(client, "{grey}%s: {default}%s", label, stars);
-		}
+		ReviewPrintToChat(client, "{grey}%s: {default}%s", label, stars);
 		return;
 	}
 
 	BuildStarsFloat(rating, stars, sizeof(stars));
-	Format(ratingText, sizeof(ratingText), "%.1f", rating);
-	if (includeCount)
-	{
-		ReviewPrintToChat(
-			client,
-			"{grey}%s: {default}%s{grey} {default}%s{grey} ({default}%d{grey} reviews)",
-			label,
-			ratingText,
-			stars,
-			gI_CurrentMapReviewsCount
-		);
-	}
-	else
-	{
-		ReviewPrintToChat(client, "{grey}%s: {default}%s{grey} {default}%s", label, ratingText, stars);
-	}
+	ReviewPrintToChat(client, "{grey}%s: {default}%.1f{grey} {default}%s", label, rating, stars);
 }
 
 public Action Timer_PromptRateIfNeeded(Handle timer, any userId)

@@ -87,6 +87,7 @@ bool IsValidClientForReview(int client)
 void ReviewPrintToChat(int client, const char[] fmt, any ...)
 {
 	char message[256];
+	SetGlobalTransTarget(client);
 	VFormat(message, sizeof(message), fmt, 3);
 	GOKZ_PrintToChat(client, false, "%s%s", GOKZ_TOP_CHAT_PREFIX, message);
 }

@@ -41,7 +41,7 @@ bool gB_MenuPending[MAXPLAYERS + 1];
 bool gB_SubmitInFlight[MAXPLAYERS + 1];
 int gI_SubmitPendingFlags[MAXPLAYERS + 1];
 bool gB_ReopenMenuAfterSubmit[MAXPLAYERS + 1];
-int gI_SummaryPrintAttempts[MAXPLAYERS + 1];
+bool gB_JoinSummaryPrinted[MAXPLAYERS + 1];
 bool gB_SubmitPendingAfterMapInfo[MAXPLAYERS + 1];
 
 int gI_MyRating[MAXPLAYERS + 1][3];
@@ -100,16 +100,6 @@ public void OnClientDisconnect(int client)
 	}
 
 	ResetClientReviewState(client);
-}
-
-public void GOKZ_OnFirstSpawn(int client)
-{
-	if (!IsValidClient(client))
-	{
-		return;
-	}
-
-	CreateTimer(2.0, Timer_PrintSummary, GetClientUserId(client));
 }
 
 public void GOKZ_OnTimerEnd_Post(int client, int course, float time, int teleportsUsed)

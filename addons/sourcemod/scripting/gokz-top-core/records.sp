@@ -10,9 +10,12 @@ enum GOKZTopAPIRequestType
 	GOKZTopAPIRequest_Tier = 0,
 	GOKZTopAPIRequest_NubWR,
 	GOKZTopAPIRequest_PB,
+	GOKZTopAPIRequest_JoinPB,
 	GOKZTopAPIRequest_PBDiff
 };
 
+int gI_LastSummaryMode[MAXPLAYERS + 1];
+GlobalForward gH_OnModeSummary;
 StringMap gSM_PBTime;
 StringMap gSM_PBPoints;
 StringMap gSM_PBDate;
@@ -47,6 +50,8 @@ char gC_RecordsEnvironment[512];
 
 void GOKZTopRecords_OnPluginStart()
 {
+	gH_OnModeSummary = new GlobalForward("GOKZTop_OnModeSummary", ET_Hook, Param_Cell, Param_Cell, Param_String, Param_String);
+	LoadTranslations("gokz-top-records.phrases");
 	gSM_PBTime = new StringMap();
 	gSM_PBPoints = new StringMap();
 	gSM_PBDate = new StringMap();
@@ -60,6 +65,7 @@ void GOKZTopRecords_OnPluginStart()
 
 void GOKZTopRecords_OnClientConnected(int client)
 {
+	gI_LastSummaryMode[client] = -1;
 	ClearClientPBStorage(client);
 	ClearPendingPBFinishes(client);
 }
@@ -103,9 +109,9 @@ public Action Command_ShowPB(int client, const char[] command, int argc)
 	return Plugin_Continue;
 }
 
-public void GOKZ_OnFirstSpawn(int client)
+public void GOKZ_OnOptionsLoaded(int client)
 {
-	PrintSpawnModeRecords(client);
+	PrintModeRecords(client);
 }
 
 public void GOKZ_OnOptionChanged(int client, const char[] option, any newValue)
@@ -113,7 +119,7 @@ public void GOKZ_OnOptionChanged(int client, const char[] option, any newValue)
 	Option coreOption;
 	if (GOKZ_IsCoreOption(option, coreOption) && coreOption == Option_Mode)
 	{
-		PrintSpawnModeRecords(client);
+		PrintModeRecords(client);
 	}
 }
 
@@ -126,20 +132,20 @@ public void GOKZ_OnTimerEnd_Post(int client, int course, float runTime, int tele
 	TrackFinishedPB(client, mode, teleportsUsed == 0 ? GOKZ_TOP_RECORD_TYPE_PRO : GOKZ_TOP_RECORD_TYPE_NUB, runTime);
 }
 
-void PrintSpawnModeRecords(int client)
+void PrintModeRecords(int client)
 {
-	if (!IsValidClient(client) || IsFakeClient(client))
+	if (!IsValidClient(client) || IsFakeClient(client) || !IsClientAuthorized(client) || !AreClientCookiesCached(client))
 	{
 		return;
 	}
 
 	int mode = GetClientMode(client);
-	if (!IsSupportedRecordsMode(mode))
+	if (!IsSupportedRecordsMode(mode) || gI_LastSummaryMode[client] == mode)
 	{
 		return;
 	}
 
+	gI_LastSummaryMode[client] = mode;
 	RequestNubWR(client, mode);
-	RequestPB(client, mode, GOKZ_TOP_RECORD_TYPE_NUB, true);
-	RequestPB(client, mode, GOKZ_TOP_RECORD_TYPE_PRO, true);
+	RequestPB(client, mode, GOKZ_TOP_RECORD_TYPE_PRO, false);
 }

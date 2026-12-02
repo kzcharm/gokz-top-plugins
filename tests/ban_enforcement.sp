@@ -12,7 +12,7 @@
 #define OnClientPostAdminCheck Unused_OnClientPostAdminCheck
 #define OnClientPutInServer Unused_OnClientPutInServer
 #define OnClientDisconnect Unused_OnClientDisconnect
-#define GOKZ_OnFirstSpawn Unused_GOKZ_OnFirstSpawn
+#define GOKZ_OnOptionsLoaded Unused_GOKZ_OnOptionsLoaded
 #define GOKZ_OnOptionChanged Unused_GOKZ_OnOptionChanged
 #define GOKZ_OnTimerEnd_Post Unused_GOKZ_OnTimerEnd_Post
 #define GOKZTop_OnRecordAccepted Unused_GOKZTop_OnRecordAccepted

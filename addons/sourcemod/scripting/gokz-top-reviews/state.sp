@@ -28,7 +28,7 @@ void ResetClientReviewState(int client)
 	gB_SubmitInFlight[client] = false;
 	gI_SubmitPendingFlags[client] = 0;
 	gB_ReopenMenuAfterSubmit[client] = false;
-	gI_SummaryPrintAttempts[client] = 0;
+	gB_JoinSummaryPrinted[client] = false;
 	gB_SubmitPendingAfterMapInfo[client] = false;
 
 	gB_MyReviewFetched[client] = false;

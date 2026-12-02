@@ -121,6 +121,9 @@ forward void GOKZTop_OnLeaderboardDataFetched(
 	bool hasRegionalRank,
 	const char[] regionCode);
 
+/** Return Plugin_Handled to deliver the formatted record lines together with the map review. Empty lines are omitted. */
+forward Action GOKZTop_OnModeSummary(int client, int mode, const char[] wrLine, const char[] pbLine);
+
 public SharedPlugin __pl_gokz_top_core =
 {
 	name = "gokz-top-core",

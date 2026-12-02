@@ -1,6 +1,6 @@
 // =====[ CHAT OUTPUT ]=====
 
-void PrintPBLine(int client, int mode, int recordType, const char[] mapName, float pbTime, int pbPoints, const char[] dateOnly)
+void FormatPBLine(char[] line, int size, int client, int mode, int recordType, const char[] mapName, float pbTime, int pbPoints, const char[] dateOnly, bool compact = false)
 {
 	char time[32];
 	FormatDuration(time, sizeof(time), pbTime);
@@ -11,11 +11,12 @@ void PrintPBLine(int client, int mode, int recordType, const char[] mapName, flo
 	char prefix[16];
 	GetRecordTypeDisplay(recordType, prefix, sizeof(prefix));
 
-	GOKZ_PrintToChat(client, false,
-		"%s{purple}%s{default} - {bluegrey}%s{default} - %s{default} PB [ {lightgreen}%s{default} | {yellow}%d{default}{grey} Pts{default} | {bluegrey}%s{default} ]",
+	char context[384];
+	if (!compact) FormatEx(context, sizeof(context), "{purple}%s{default} - {bluegrey}%s{default} - ", mapName, gC_RecordModeNames[mode]);
+	FormatEx(line, size,
+		"%s%s%s{default} PB [ {lightgreen}%s{default} | {yellow}%d{default}{grey} Pts{default} | {bluegrey}%s{default} ]",
 		GOKZ_TOP_CHAT_PREFIX,
-		mapName,
-		gC_RecordModeNames[mode],
+		context,
 		prefix,
 		time,
 		pbPoints,
@@ -413,4 +414,19 @@ void URLEncode(const char[] input, char[] output, int maxLength)
 void GetRecordsScopeForMode(int mode, char[] scope, int maxLength)
 {
 	GetLeaderboardScopeForMode(mode == 3 ? Mode_KZTimer : mode, scope, maxLength);
+}
+
+void DeliverModeSummary(int client, int mode, const char[] wrLine, const char[] pbLine)
+{
+	Action result;
+	Call_StartForward(gH_OnModeSummary);
+	Call_PushCell(client);
+	Call_PushCell(mode);
+	Call_PushString(wrLine);
+	Call_PushString(pbLine);
+	Call_Finish(result);
+	if (result >= Plugin_Handled) return;
+
+	if (wrLine[0]) GOKZ_PrintToChat(client, false, "%s", wrLine);
+	if (pbLine[0]) GOKZ_PrintToChat(client, false, "%s", pbLine);
 }

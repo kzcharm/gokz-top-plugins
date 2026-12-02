@@ -13,7 +13,7 @@
 #define OnClientPostAdminCheck Unused_OnClientPostAdminCheck
 #define OnClientPutInServer Unused_OnClientPutInServer
 #define OnClientDisconnect Unused_OnClientDisconnect
-#define GOKZ_OnFirstSpawn Unused_OnFirstSpawn
+#define GOKZ_OnOptionsLoaded Unused_OnOptionsLoaded
 #define GOKZ_OnOptionChanged Unused_OnOptionChanged
 #define GOKZ_OnTimerEnd_Post Unused_OnTimerEnd_Post
 #define GOKZTop_OnRecordAccepted Unused_OnRecordAccepted
@@ -60,6 +60,11 @@ void CheckCache(int client, const char[] map, float expectedTime, int expectedPo
 
 public void OnPluginStart()
 {
+	char line[512];
+	FormatPBLine(line, sizeof(line), 1, Mode_KZTimer, GOKZ_TOP_RECORD_TYPE_NUB, "kz_example", 73.125, 927, "2026-01-25", true);
+	Check(StrContains(line, "NUB") >= 0 && StrContains(line, "01:13.12") >= 0 && StrContains(line, "927") >= 0 && StrContains(line, "kz_example") == -1, "compact join PB retains time and points without repeating map");
+	Check(IsEmptyRecordList(" [ \t ]\n"), "valid empty record list");
+	Check(!IsEmptyRecordList("") && !IsEmptyRecordList("[") && !IsEmptyRecordList("[]x") && !IsEmptyRecordList("[{}]"), "invalid or populated result is not unfinished");
 	gCV_APIBaseURL = FindConVar("gokz_top_api_base_url");
 	gSM_PBTime = new StringMap();
 	gSM_PBPoints = new StringMap();

@@ -35,31 +35,53 @@ void FetchCurrentMapInfo()
 	gB_CurrentMapInfoInFlight = true;
 }
 
-public Action Timer_PrintSummary(Handle timer, any userId)
+public Action GOKZTop_OnModeSummary(int client, int mode, const char[] wrLine, const char[] pbLine)
 {
-	int client = GetClientOfUserId(userId);
-	if (!IsValidClientForReview(client))
-	{
-		return Plugin_Stop;
-	}
-
+	if (gB_JoinSummaryPrinted[client]) return Plugin_Continue;
 	if (!gB_CurrentMapInfoFetched)
 	{
-		if (!gB_CurrentMapInfoInFlight)
+		if (!gB_CurrentMapInfoInFlight) FetchCurrentMapInfo();
+		if (gB_CurrentMapInfoInFlight)
 		{
-			FetchCurrentMapInfo();
+			DataPack pack;
+			CreateDataTimer(0.25, Timer_PrintJoinSummary, pack, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+			pack.WriteCell(GetClientUserId(client));
+			pack.WriteCell(mode);
+			pack.WriteFloat(GetEngineTime() + GetRequestTimeoutMS() / 1000.0 + 1.0);
+			pack.WriteString(wrLine);
+			pack.WriteString(pbLine);
+			return Plugin_Handled;
 		}
+	}
+	PrintJoinSummary(client, wrLine, pbLine);
+	return Plugin_Handled;
+}
 
-		if (gI_SummaryPrintAttempts[client] < 3)
-		{
-			gI_SummaryPrintAttempts[client]++;
-			CreateTimer(2.0, Timer_PrintSummary, userId);
-		}
+public Action Timer_PrintJoinSummary(Handle timer, DataPack pack)
+{
+	pack.Reset();
+	int client = GetClientOfUserId(pack.ReadCell());
+	int mode = pack.ReadCell();
+	if (!IsValidClientForReview(client) || gB_JoinSummaryPrinted[client] || GOKZ_GetCoreOption(client, Option_Mode) != mode)
+	{
 		return Plugin_Stop;
 	}
+	float deadline = pack.ReadFloat();
+	if (gB_CurrentMapInfoInFlight && !gB_CurrentMapInfoFetched && GetEngineTime() < deadline) return Plugin_Continue;
 
-	PrintCurrentMapSummary(client);
+	char wrLine[512], pbLine[512];
+	pack.ReadString(wrLine, sizeof(wrLine));
+	pack.ReadString(pbLine, sizeof(pbLine));
+	PrintJoinSummary(client, wrLine, pbLine);
 	return Plugin_Stop;
+}
+
+void PrintJoinSummary(int client, const char[] wrLine, const char[] pbLine)
+{
+	gB_JoinSummaryPrinted[client] = true;
+	if (wrLine[0]) GOKZ_PrintToChat(client, false, "%s", wrLine);
+	if (pbLine[0]) GOKZ_PrintToChat(client, false, "%s", pbLine);
+	PrintCurrentMapSummary(client);
 }
 
 void HandleCurrentMapInfoSuccess(const char[] body)
@@ -126,34 +148,14 @@ void PrintCurrentMapSummary(int client)
 
 	if (gI_CurrentMapReviewsCount <= 0 || gF_CurrentMapOverallAvg < 0.0)
 	{
-		ReviewPrintToChat(client, "%t", "Reviews Summary - None", gC_CurrentMapName);
 		return;
 	}
 
-	ReviewPrintToChat(client, "%t", "Reviews Summary - Header", gC_CurrentMapName);
 	char stars[32];
 	BuildStarsFloat(gF_CurrentMapOverallAvg, stars, sizeof(stars));
 	char ratingText[16];
-	FormatEx(ratingText, sizeof(ratingText), "%.1f", gF_CurrentMapOverallAvg);
+	FormatEx(ratingText, sizeof(ratingText), "%.2f", gF_CurrentMapOverallAvg);
 	ReviewPrintToChat(client, "%t", "Reviews Summary - Overall", ratingText, stars, gI_CurrentMapReviewsCount);
-	PrintMapSummaryRatingLine(client, ReviewAspect_Gameplay, gF_CurrentMapGameplayAvg, gI_CurrentMapGameplayCount);
-	PrintMapSummaryRatingLine(client, ReviewAspect_Visuals, gF_CurrentMapVisualsAvg, gI_CurrentMapVisualsCount);
-	ReviewPrintToChat(client, "%t", "Reviews Summary - Comments", gI_CurrentMapCommentsCount);
-}
-
-void PrintMapSummaryRatingLine(int client, int aspect, float rating, int ratingCount)
-{
-	char label[32], stars[32];
-	GetAspectLabel(client, aspect, label, sizeof(label));
-	if (rating < 0.0 || ratingCount <= 0)
-	{
-		BuildStarsInt(0, stars, sizeof(stars));
-		ReviewPrintToChat(client, "{grey}%s: {default}%s", label, stars);
-		return;
-	}
-
-	BuildStarsFloat(rating, stars, sizeof(stars));
-	ReviewPrintToChat(client, "{grey}%s: {default}%.1f{grey} {default}%s", label, rating, stars);
 }
 
 public Action Timer_PromptRateIfNeeded(Handle timer, any userId)

@@ -1,5 +1,6 @@
 #include <sourcemod>
 #include <sdktools>
+#include <clientprefs>
 #include <SteamWorks>
 #include <autoexecconfig>
 
@@ -125,7 +126,8 @@ public void OnAllPluginsLoaded()
 	GOKZTopPlayers_OnAllPluginsLoaded();
 	for (int client = 1; client <= MaxClients; client++)
 	{
-		PrintSpawnModeRecords(client);
+		gI_LastSummaryMode[client] = -1;
+		PrintModeRecords(client);
 	}
 }
 
@@ -162,6 +164,7 @@ public void OnClientConnected(int client)
 public void OnClientPostAdminCheck(int client)
 {
 	GOKZTopPlayers_OnClientPostAdminCheck(client);
+	PrintModeRecords(client);
 }
 
 public void OnClientPutInServer(int client)

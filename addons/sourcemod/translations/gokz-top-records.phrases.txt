@@ -1,0 +1,16 @@
+"Phrases"
+{
+	"NUB PB Unfinished"
+	{
+		"en"  "{gold}NUB{grey} PB [ {default}unfinished{grey} ]"
+		"chi" "{gold}NUB{grey} PB [ {default}未完成{grey} ]"
+		"ru"  "{gold}NUB{grey} PB [ {default}не пройдено{grey} ]"
+	}
+	"No NUB Record"
+	{
+		"#format" "{1:s},{2:s}"
+		"en"  "{purple}{1}{grey} - {bluegrey}{2}{grey} - No {gold}NUB{grey} record yet"
+		"chi" "{purple}{1}{grey} - {bluegrey}{2}{grey} - 暂无 {gold}NUB{grey} 纪录"
+		"ru"  "{purple}{1}{grey} - {bluegrey}{2}{grey} - Пока нет рекорда {gold}NUB"
+	}
+}

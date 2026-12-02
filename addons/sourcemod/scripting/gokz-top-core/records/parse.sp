@@ -11,6 +11,17 @@ bool ParseMapTiersResponse(const char[] body, int &kztTier, int &skzTier, int &v
 		&& ExtractJSONInt(body, "VNL", vnlTier);
 }
 
+bool IsEmptyRecordList(const char[] body)
+{
+	int i;
+	while (IsRecordJSONSpace(body[i])) i++;
+	if (body[i++] != '[') return false;
+	while (IsRecordJSONSpace(body[i])) i++;
+	if (body[i++] != ']') return false;
+	while (IsRecordJSONSpace(body[i])) i++;
+	return body[i] == '\0';
+}
+
 bool ParseWRResponse(const char[] body, float &wrTime)
 {
 	wrTime = -1.0;

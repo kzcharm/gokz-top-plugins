@@ -97,14 +97,18 @@ void RequestNubWR(int client, int mode)
 	Format(path, sizeof(path), "/v1/maps/wrs?map_name=%s&scope=%s&type=NUB", encodedMapName, scope);
 
 	DataPack pack = CreateRecordRequestPack(GOKZTopAPIRequest_NubWR, GetClientUserId(client), 0, mode, GOKZ_TOP_RECORD_TYPE_NUB, 0.0, 0.0, 0, false, mapName);
-	SendRecordGETRequest(path, OnRecordHTTPComplete, pack);
+	if (!SendRecordGETRequest(path, OnRecordHTTPComplete, pack))
+	{
+		RequestPB(client, mode, GOKZ_TOP_RECORD_TYPE_NUB, true, true);
+	}
 }
 
-void RequestPB(int client, int mode, int recordType, bool printResult)
+void RequestPB(int client, int mode, int recordType, bool printResult, bool joinSummary = false, const char[] wrLine = "")
 {
 	char steamID64[GOKZ_TOP_STEAMID64_LENGTH];
 	if (!GetClientAuthId(client, AuthId_SteamID64, steamID64, sizeof(steamID64), true))
 	{
+		if (joinSummary) DeliverModeSummary(client, mode, wrLine, "");
 		return;
 	}
 
@@ -128,8 +132,12 @@ void RequestPB(int client, int mode, int recordType, bool printResult)
 		scope,
 		typeName);
 
-	DataPack pack = CreateRecordRequestPack(GOKZTopAPIRequest_PB, GetClientUserId(client), GetClientUserId(client), mode, recordType, 0.0, 0.0, 0, printResult, mapName);
-	SendRecordGETRequest(path, OnRecordHTTPComplete, pack);
+	DataPack pack = CreateRecordRequestPack(joinSummary ? GOKZTopAPIRequest_JoinPB : GOKZTopAPIRequest_PB, GetClientUserId(client), GetClientUserId(client), mode, recordType, 0.0, 0.0, 0, printResult, mapName);
+	if (joinSummary) pack.WriteString(wrLine);
+	if (!SendRecordGETRequest(path, OnRecordHTTPComplete, pack) && joinSummary)
+	{
+		DeliverModeSummary(client, mode, wrLine, "");
+	}
 }
 
 bool RequestPBDiff(int client, int mode, int recordType, float runTime, float oldTime, int oldPoints, bool hadBaseline, int serial)
@@ -265,12 +273,15 @@ public void OnRecordHTTPComplete(Handle request, bool failure, bool requestSucce
 	char environment[512];
 	pack.ReadString(environment, sizeof(environment));
 	int revision = pack.ReadCell();
+	char wrLine[512], pbLine[512];
+	if (requestType == GOKZTopAPIRequest_JoinPB) pack.ReadString(wrLine, sizeof(wrLine));
 	CheckRecordsEnvironment();
 	int client = GetClientOfUserId(userID);
 	char currentMap[GOKZ_TOP_MAP_NAME_LENGTH];
 	GetCurrentDisplayMap(currentMap, sizeof(currentMap));
 	bool diffRequest = requestType == GOKZTopAPIRequest_PBDiff;
 	if (client == 0 || !IsClientInGame(client) || !StrEqual(mapName, currentMap) || !StrEqual(environment, gC_RecordsEnvironment)
+		|| ((requestType == GOKZTopAPIRequest_NubWR || requestType == GOKZTopAPIRequest_JoinPB) && GetClientMode(client) != mode)
 		|| (diffRequest && !IsCurrentPBFinish(client, mode, recordType, serial)))
 	{
 		delete pack;
@@ -280,8 +291,17 @@ public void OnRecordHTTPComplete(Handle request, bool failure, bool requestSucce
 
 	if (diffRequest) gPBFinish[client][mode * 2 + recordType].busy = false;
 
-	if (!IsHTTPResponseOK(failure, requestSuccessful, statusCode))
+	char body[GOKZ_TOP_MAX_BODY_LENGTH];
+	if (!IsHTTPResponseOK(failure, requestSuccessful, statusCode) || !ReadHTTPResponseBody(request, body, sizeof(body)))
 	{
+		if (requestType == GOKZTopAPIRequest_NubWR)
+		{
+			RequestPB(client, mode, GOKZ_TOP_RECORD_TYPE_NUB, true, true);
+		}
+		else if (requestType == GOKZTopAPIRequest_JoinPB)
+		{
+			DeliverModeSummary(client, mode, wrLine, "");
+		}
 		if (requestType == GOKZTopAPIRequest_Tier)
 		{
 			FallbackTierCommand(client);
@@ -289,19 +309,6 @@ public void OnRecordHTTPComplete(Handle request, bool failure, bool requestSucce
 		else if (gCV_Debug.BoolValue)
 		{
 			LogMessage("[gokz-top-core] Record request failed type=%d status=%d", requestType, statusCode);
-		}
-
-		delete pack;
-		delete request;
-		return;
-	}
-
-	char body[GOKZ_TOP_MAX_BODY_LENGTH];
-	if (!ReadHTTPResponseBody(request, body, sizeof(body)))
-	{
-		if (requestType == GOKZTopAPIRequest_Tier)
-		{
-			FallbackTierCommand(client);
 		}
 
 		delete pack;
@@ -317,11 +324,14 @@ public void OnRecordHTTPComplete(Handle request, bool failure, bool requestSucce
 		}
 		case GOKZTopAPIRequest_NubWR:
 		{
-			HandleNubWRResponse(client, mode, mapName, body);
+			bool ownWR = FormatNubWRLine(client, mode, mapName, body, wrLine, sizeof(wrLine));
+			RequestPB(client, mode, GOKZ_TOP_RECORD_TYPE_NUB, !ownWR, true, wrLine);
 		}
-		case GOKZTopAPIRequest_PB:
+		case GOKZTopAPIRequest_PB, GOKZTopAPIRequest_JoinPB:
 		{
-			HandlePBResponse(client, targetUserID, mode, recordType, mapName, flag, body, revision);
+			HandlePBResponse(client, targetUserID, mode, recordType, mapName, flag, body, revision, requestType == GOKZTopAPIRequest_JoinPB, pbLine, sizeof(pbLine));
+			if (requestType == GOKZTopAPIRequest_JoinPB) DeliverModeSummary(client, mode, wrLine, pbLine);
+			else if (pbLine[0]) GOKZ_PrintToChat(client, false, "%s", pbLine);
 		}
 		case GOKZTopAPIRequest_PBDiff:
 		{
@@ -363,30 +373,42 @@ void HandleTierResponse(int client, const char[] mapName, const char[] body)
 		vnlTierDisplay);
 }
 
-void HandleNubWRResponse(int client, int mode, const char[] mapName, const char[] body)
+bool FormatNubWRLine(int client, int mode, const char[] mapName, const char[] body, char[] line, int size)
 {
 	float wrTime;
 	if (!ParseWRResponse(body, wrTime) || wrTime <= 0.0)
 	{
-		return;
+		if (IsEmptyRecordList(body))
+		{
+			FormatEx(line, size, "%s%T", GOKZ_TOP_CHAT_PREFIX, "No NUB Record", client, mapName, gC_RecordModeNames[mode]);
+		}
+		return false;
 	}
 
+	char holder[32], player[32];
+	bool ownWR = ExtractJSONString(body, "steamid64", holder, sizeof(holder))
+		&& GetClientAuthId(client, AuthId_SteamID64, player, sizeof(player)) && StrEqual(holder, player);
 	char time[32];
 	FormatDuration(time, sizeof(time), wrTime);
-	GOKZ_PrintToChat(client, false, "%s{purple}%s{default} - {bluegrey}%s{default} - {gold}NUB{default} WR [ {lightgreen}%s{default} ]",
+	FormatEx(line, size, "%s{purple}%s{default} - {bluegrey}%s{default} - {gold}NUB{default} %s [ {lightgreen}%s{default} ]",
 		GOKZ_TOP_CHAT_PREFIX,
 		mapName,
 		gC_RecordModeNames[mode],
-		time);
+		ownWR ? "WR / PB" : "WR", time);
+	return ownWR;
 }
 
-void HandlePBResponse(int client, int targetUserID, int mode, int recordType, const char[] mapName, bool printResult, const char[] body, int revision = -1)
+void HandlePBResponse(int client, int targetUserID, int mode, int recordType, const char[] mapName, bool printResult, const char[] body, int revision, bool joinSummary, char[] line, int size)
 {
 	float pbTime;
 	int pbPoints;
 	char createdOn[64];
 	if (!ParsePBResponse(body, pbTime, pbPoints, createdOn, sizeof(createdOn)) || pbTime <= 0.0)
 	{
+		if (joinSummary && printResult && IsEmptyRecordList(body) && GetPBRevision(client, mode, recordType, mapName) == revision)
+		{
+			FormatEx(line, size, "%s%T", GOKZ_TOP_CHAT_PREFIX, "NUB PB Unfinished", client);
+		}
 		return;
 	}
 
@@ -401,7 +423,7 @@ void HandlePBResponse(int client, int targetUserID, int mode, int recordType, co
 
 	if (printResult)
 	{
-		PrintPBLine(client, mode, recordType, mapName, pbTime, pbPoints, dateOnly);
+		FormatPBLine(line, size, client, mode, recordType, mapName, pbTime, pbPoints, dateOnly, joinSummary);
 	}
 }
 

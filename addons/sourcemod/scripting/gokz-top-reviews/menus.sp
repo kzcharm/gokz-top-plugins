@@ -144,7 +144,9 @@ void ShowRateMenuAspect(int client, int aspect)
 		char stars[32];
 		IntToString(rating, info, sizeof(info));
 		BuildStarsInt(rating, stars, sizeof(stars));
-		menu.AddItem(info, stars);
+		bool selected = rating == gI_DraftRating[client][aspect];
+		if (selected) StrCat(stars, sizeof(stars), " *");
+		menu.AddItem(info, stars, selected ? ITEMDRAW_DISABLED : ITEMDRAW_DEFAULT);
 	}
 
 	menu.Display(client, 0);

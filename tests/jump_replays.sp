@@ -91,6 +91,30 @@ public void OnPluginStart()
 	Check(gHibernating && !gOwnWorker && !gBusy, "hibernation releases worker");
 	OnServerExitHibernation();
 	Check(!gHibernating, "wake permits takeover");
+	UpdateWorkerSleep(true, 0);
+	Check(gHibernating, "empty server sleeps before configs");
+	UpdateWorkerSleep(false, 0);
+	Check(!gHibernating, "late config wakes empty server without a callback");
+	UpdateWorkerSleep(true, 0);
+	UpdateWorkerSleep(true, 1);
+	Check(!gHibernating, "joining player wakes worker without a callback");
+	Jump landing;
+	landing.type = JumpType_LongJump;
+	landing.duration = 99;
+	landing.strafes = 1;
+	landing.strafes_ticks[1] = 99;
+	landing.strafes_gainTicks[1] = 97;
+	landing.strafes_width[1] = -21.5;
+	static char result[REPORT_SIZE];
+	Check(BuildReport(result, sizeof(result), 1026470038, landing, 1, 0, 285.126, 97.98, 276.5, 380.59, 1797110544), "build report without recording");
+	Check(StrContains(result, "76561198986735766") != -1 && StrContains(result, "285.1260") != -1, "preserve Steam ID and distance");
+	Check(StrContains(result, "\"sync_percent\":98") != -1 && StrContains(result, "\"width\":21.5000") != -1, "normalize sync and width");
+	body = json_decode(result);
+	Check(body != null && body.GetKeyType("strafe_stats") == Type_Object, "report JSON contains breakdown");
+	body.Cleanup(); delete body;
+	landing.strafes = 2;
+	Check(BuildReport(result, sizeof(result), 12345, landing, 2, 260, 281.803, 80.0, 270.0, 350.0, 1797110544)
+		&& StrContains(result, "strafe_stats") == -1 && StrContains(result, "\"block\":260") != -1, "omit partial breakdown");
 	LogMessage("[jump-replays-test] PASS assertions=%d", gAssertions);
 }
 

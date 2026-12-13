@@ -16,6 +16,27 @@ SourceMod plugins for integrating a GOKZ server with [GOKZ.TOP](https://gokz.top
 | `gokz-top-ljroom` | Lets players teleport to detected long-jump blocks on the current map. |
 | `gokz-top-web-bridge` (optional) | Connects browser players to the native server through mirror bots and shared chat. |
 
+## Jump replay uploads
+
+Instances sharing a SourceMod directory share one replay queue. Run
+`sm_topreplays_status` on each instance to find the active uploader
+(`configured=1 worker=1`). Other instances normally report `worker=0`.
+Starting with 0.2.3, the worker rechecks `sv_hibernate_when_empty` and
+the client count on each timer tick, so it can resume after late server
+configuration or a player join even if it missed the wake event.
+
+Keep the SQLite queue and replay directory intact during upgrades. The
+worker scans for missed files dating back to its first activation and
+checks each jump against the API's retention rules before uploading.
+`sm_topreplays_retry` retries exhausted and authentication failures only.
+
+Version 0.3.0 also queues normal-style PB measurements from the GOKZ local
+database callback independently of replay files. Install the backend with
+`POST /v1/jumpstats/report` first. The uploader matches callbacks to the
+last eight landings per player within 60 seconds. Unmatched callbacks leave
+the regular replay upload path intact. A server without the local database
+plugin continues to use replay uploads alone.
+
 ## Player scoreboard
 
 Use `!tabinfo` to toggle the overlay. Your preference is saved across reconnects. Hold Tab for your player card or the card of the runner you are watching. AXE replay bots use the recorded runner’s SteamID from the replay spawn event. Free camera shows your own card. An active run appears below the scoreboard with the configured GOKZ timer format, teleports and optional route progress. The card shows the public scaled rating, global and regional ranks, best ordinary LJ distance, course tier, NUB WR and both course PBs. The NUB line includes the saved teleport count when positive. PB ranks and totals use GOKZ.TOP leaderboard categories. NKZ uses the site's overall ranking scope and its own LJ mode.

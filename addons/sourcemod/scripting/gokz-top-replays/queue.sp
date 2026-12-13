@@ -27,6 +27,7 @@ void QueueInit()
 
 	QueueSQL("CREATE TABLE IF NOT EXISTS jobs (id INTEGER PRIMARY KEY AUTOINCREMENT,environment TEXT NOT NULL,signature TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'pending',attempts INTEGER NOT NULL DEFAULT 0,next INTEGER NOT NULL DEFAULT 0,status INTEGER NOT NULL DEFAULT 0,UNIQUE(environment,signature))");
 	QueueSQL("CREATE INDEX IF NOT EXISTS jobs_due ON jobs(environment,state,next)");
+	QueueSQL("CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY,environment TEXT NOT NULL,body TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'pending',attempts INTEGER NOT NULL DEFAULT 0,next INTEGER NOT NULL DEFAULT 0,status INTEGER NOT NULL DEFAULT 0)");
 	char query[256];
 	Format(query, sizeof(query), "INSERT OR IGNORE INTO settings VALUES('activation',%d)", GetTime());
 	QueueSQL(query);
@@ -47,13 +48,17 @@ void JobPath(int id, char[] path, int length)
 bool SetJobState(int id, const char[] state, int next = 0, int status = 0)
 {
 	char query[256];
-	Format(query, sizeof(query), "UPDATE jobs SET state='%s',next=%d,status=%d WHERE id=%d", state, next, status, id);
+	if (gReporting && (StrEqual(state, "done") || StrEqual(state, "rejected")))
+		Format(query, sizeof(query), "DELETE FROM reports WHERE id=%d", id);
+	else
+		Format(query, sizeof(query), "UPDATE %s SET state='%s',next=%d,status=%d WHERE id=%d", gReporting ? "reports" : "jobs", state, next, status, id);
 	return QueueSQL(query);
 }
 
 public Action CommandRetry(int client, int args)
 {
 	QueueSQL("UPDATE jobs SET state='pending',attempts=0,next=0 WHERE state IN ('exhausted','auth')");
+	QueueSQL("UPDATE reports SET state='pending',attempts=0,next=0 WHERE state IN ('exhausted','auth')");
 	ReplyToCommand(client, "Jump replay retries resumed for the configured API environment.");
 	return Plugin_Handled;
 }

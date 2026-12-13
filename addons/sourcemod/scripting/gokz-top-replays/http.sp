@@ -8,6 +8,23 @@ bool JobURL(const char[] path, char[] url, int length)
 void HTTPNext()
 {
 	char env[1024], query[1400]; gDB.Escape(gEnvironment, env, sizeof(env));
+	gReporting = false;
+	Format(query, sizeof(query), "SELECT id,attempts,body FROM reports WHERE environment='%s' AND state='pending' AND next<=%d ORDER BY id LIMIT 1", env, GetTime());
+	DBResultSet report = SQL_Query(gDB, query);
+	if (report != null && report.FetchRow())
+	{
+		gActiveID = report.FetchInt(0); gAttempts = report.FetchInt(1) + 1;
+		report.FetchString(2, gReportBody, sizeof(gReportBody));
+		delete report;
+		Format(query, sizeof(query), "UPDATE reports SET attempts=%d WHERE id=%d", gAttempts, gActiveID);
+		if (!QueueSQL(query)) return;
+		strcopy(gActiveEnvironment, sizeof(gActiveEnvironment), gEnvironment);
+		gReporting = true;
+		gBusy = true;
+		SendJobRequest(true, "/v1/jumpstats/report");
+		return;
+	}
+	delete report;
 	Format(query, sizeof(query), "SELECT id,attempts FROM jobs WHERE environment='%s' AND state='pending' AND next<=%d ORDER BY id LIMIT 1", env, GetTime());
 	DBResultSet rows = SQL_Query(gDB, query);
 	if (rows == null || !rows.FetchRow()) { delete rows; return; }
@@ -40,7 +57,14 @@ void SendJobRequest(bool upload, const char[] endpoint)
 	SteamWorks_SetHTTPRequestAbsoluteTimeoutMS(request, gCV_RequestTimeout == null ? 10000 : gCV_RequestTimeout.IntValue * 1000);
 	SteamWorks_SetHTTPRequestContextValue(request, upload ? 1 : 0);
 	SteamWorks_SetHTTPCallbacks(request, OnJobComplete);
-	if (upload)
+	if (gReporting)
+	{
+		if (!SteamWorks_SetHTTPRequestRawPostBody(request, "application/json", gReportBody, strlen(gReportBody)))
+		{
+			CloseJobRequest(request); FinishJob(0); return;
+		}
+	}
+	else if (upload)
 	{
 		char path[PLATFORM_MAX_PATH]; JobPath(gActiveID, path, sizeof(path));
 		if (!SteamWorks_SetHTTPRequestRawPostBodyFromFile(request, "application/octet-stream", path))
@@ -84,12 +108,12 @@ void FinishJob(int status)
 	}
 	else
 	{
-		if (SetJobState(gActiveID, status == 201 ? "done" : "rejected", 0, status))
+		if (SetJobState(gActiveID, status == 201 ? "done" : "rejected", 0, status) && !gReporting)
 		{
 			char path[PLATFORM_MAX_PATH]; JobPath(gActiveID, path, sizeof(path)); DeleteFile(path);
 		}
 	}
-	LogMessage("[gokz-top-replays] job=%d attempt=%d status=%d", gActiveID, gAttempts, status);
+	LogMessage("[gokz-top-replays] %s=%d attempt=%d status=%d", gReporting ? "report" : "job", gActiveID, gAttempts, status);
 	gBusy = false;
 }
 

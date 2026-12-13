@@ -16,7 +16,7 @@
 #pragma newdecls required
 #pragma semicolon 1
 
-#define GOKZ_TOP_REPLAYS_VERSION "0.2.2"
+#define GOKZ_TOP_REPLAYS_VERSION "0.3.0"
 #define GOKZ_TOP_REPLAYS_USER_AGENT "gokz-top-replays/" ... GOKZ_TOP_REPLAYS_VERSION
 #define GOKZ_TOP_REPLAYS_MAX_URL_LENGTH 512
 #define GOKZ_TOP_REPLAYS_MAX_PATH_LENGTH 512
@@ -46,6 +46,7 @@ public Plugin myinfo =
 
 Database gDB;
 ConVar gCV_RequestTimeout;
+ConVar gCV_Hibernate;
 char gSpool[PLATFORM_MAX_PATH], gEnvironment[512], gKey[256], gActiveEnvironment[512];
 int gActiveID, gAttempts, gFloor, gPassStart, gNextScan;
 bool gBusy, gOwnWorker, gHibernating;
@@ -57,6 +58,7 @@ char gDirectory[PLATFORM_MAX_PATH];
 
 #include "gokz-top-replays/header.sp"
 #include "gokz-top-replays/helpers.sp"
+#include "gokz-top-replays/reports.sp"
 #include "gokz-top-replays/queue.sp"
 #include "gokz-top-replays/discovery.sp"
 #include "gokz-top-replays/http.sp"
@@ -66,8 +68,7 @@ public void OnPluginStart()
 	BuildPath(Path_SM, gSpool, sizeof(gSpool), "data/gokz-top-replays");
 	CreateDirectory(gSpool, 448);
 	QueueInit();
-	ConVar hibernate = FindConVar("sv_hibernate_when_empty");
-	gHibernating = hibernate != null && hibernate.BoolValue && GetClientCount(true) == 0;
+	gCV_Hibernate = FindConVar("sv_hibernate_when_empty");
 	gDirectories = new ArrayList(ByteCountToCells(PLATFORM_MAX_PATH));
 	RegAdminCmd("sm_topreplays_retry", CommandRetry, ADMFLAG_ROOT);
 	RegAdminCmd("sm_topreplays_status", CommandStatus, ADMFLAG_ROOT);
@@ -90,6 +91,8 @@ public void OnPluginEnd()
 
 public Action TimerWorker(Handle timer)
 {
+	// Startup precedes server configs. Recheck even if no wake callback fired.
+	UpdateWorkerSleep(gCV_Hibernate != null && gCV_Hibernate.BoolValue, GetClientCount(true));
 	if (gHibernating) return Plugin_Continue;
 	GOKZTop_GetHTTPConfig(gEnvironment, sizeof(gEnvironment), gKey, sizeof(gKey));
 	TrimString(gEnvironment);
@@ -113,6 +116,7 @@ public void GOKZ_JS_OnLanding(Jump jump)
 	int mode = GOKZ_GetCoreOption(jump.jumper, Option_Mode);
 	int style = GOKZ_GetCoreOption(jump.jumper, Option_Style);
 	if (mode < 0 || mode >= MODE_COUNT || style < 0 || style >= STYLE_COUNT) return;
+	if (style == 0) RememberLanding(jump, mode);
 	char path[PLATFORM_MAX_PATH];
 	FormatJumpReplayPath(path, sizeof(path), jump.jumper, jump.type, jump.block, mode, style);
 	DataPack pack = new DataPack();
@@ -143,7 +147,7 @@ void ReleaseWorker()
 		// settle before another instance retries the same immutable snapshot.
 		char query[256];
 		int timeout = gCV_RequestTimeout == null ? 10 : gCV_RequestTimeout.IntValue;
-		Format(query, sizeof(query), "UPDATE jobs SET next=%d WHERE id=%d AND state='pending'", GetTime() + timeout + 5, gActiveID);
+		Format(query, sizeof(query), "UPDATE %s SET next=%d WHERE id=%d AND state='pending'", gReporting ? "reports" : "jobs", GetTime() + timeout + 5, gActiveID);
 		QueueSQL(query);
 	}
 	delete gActiveRequest;
@@ -153,6 +157,13 @@ void ReleaseWorker()
 	gNextScan = 0;
 	if (gOwnWorker) GOKZTop_ReplayReleaseWorker();
 	gOwnWorker = false;
+}
+
+void UpdateWorkerSleep(bool enabled, int clients)
+{
+	bool sleeping = enabled && clients == 0;
+	if (sleeping && !gHibernating) ReleaseWorker();
+	gHibernating = sleeping;
 }
 
 public void OnServerEnterHibernation()

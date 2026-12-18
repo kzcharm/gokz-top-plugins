@@ -9,6 +9,7 @@ enum struct Landing
 	int mode;
 	int time;
 	Jump jump;
+	int reported;
 }
 
 Landing gLandings[MAXPLAYERS + 1][REPORT_HISTORY];
@@ -24,6 +25,7 @@ void RememberLanding(Jump jump, int mode)
 	gLandings[client][index].mode = mode;
 	gLandings[client][index].time = GetTime();
 	gLandings[client][index].jump = jump;
+	gLandings[client][index].reported = 0;
 	gNextLanding[client] = (index + 1) % REPORT_HISTORY;
 }
 
@@ -64,8 +66,9 @@ bool BuildReport(char[] body, int length, int account, Jump jump, int mode, int 
 
 public void GOKZ_DB_OnJumpstatPB(int client, int jumpType, int mode, float distance, int block, int strafes, float sync, float pre, float maximum, int airtime)
 {
+	if (!gJumpEnabled.BoolValue) return;
 	if (!IsValidUploadClient(client)) return;
-	if (!LibraryExists("gokz-replays-jump-saved") && LibraryExists("gokz-replays")
+	if (ReplayDistanceAllowed(distance) && !LibraryExists("gokz-replays-jump-saved") && LibraryExists("gokz-replays")
 		&& mode >= 0 && mode < MODE_COUNT && IsRetainableJumpType(jumpType) && RefreshEnvironment())
 	{
 		ScheduleLegacyPB(GetSteamAccountID(client), jumpType, mode, distance, block);
@@ -81,12 +84,20 @@ public void GOKZ_DB_OnJumpstatPB(int client, int jumpType, int mode, float dista
 			|| FloatAbs(jump.distance - distance) > 0.0001 || FloatAbs(jump.preSpeed - pre) > 0.006
 			|| FloatAbs(jump.maxSpeed - maximum) > 0.006 || FloatAbs(jump.sync - sync) > 0.006
 			|| RoundToNearest(jump.duration * GetTickInterval() * 10000.0) != airtime) continue;
+		int category = block > 0 ? 2 : 1;
+		if (gLandings[client][i].reported & category) return;
 		static char body[REPORT_SIZE];
 		if (!BuildReport(body, sizeof(body), GetSteamAccountID(client), jump, mode, block, distance, sync, pre, maximum, GetTime())) return;
 		if (!RefreshEnvironment()) return;
+		if (ReplayDistanceAllowed(distance) && LibraryExists("gokz-replays"))
+		{
+			HoldReport(GetSteamAccountID(client), mode, jumpType, distance, block, body);
+			gLandings[client][i].reported |= category;
+			return;
+		}
 		char id[UUID_STRING_LENGTH];
 		UUID_GenerateV7(id, sizeof(id));
-		PublishJob(id, Queue_Report, body);
+		if (PublishJob(id, Queue_Report, body)) gLandings[client][i].reported |= category;
 		return;
 	}
 }

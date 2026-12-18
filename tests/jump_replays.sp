@@ -16,10 +16,11 @@
 #define GOKZ_RP_OnJumpReplaySaved TestSaved
 #define GOKZ_DB_OnJumpstatPB TestPB
 #define GOKZ_JS_OnLanding TestLanding
+#define GOKZTop_OnDiagnostics TestDiagnostics
 #define OnPluginStart UploaderStart
 #define OnPluginEnd UploaderEnd
 #define OnAllPluginsLoaded UploaderLoaded
-#include "../addons/sourcemod/scripting/gokz-top-replays.sp"
+#include "../addons/sourcemod/scripting/gokz-top-jumpstats.sp"
 #undef OnPluginStart
 #undef OnPluginEnd
 #undef OnAllPluginsLoaded
@@ -58,13 +59,13 @@ public void CompleteRequest(Handle request)
 
 bool SimulateSize(Handle request, int &size)
 {
-	size = 17;
+	size = strlen("{\"eligible\":true,\"rank\":10}");
 	return request != null;
 }
 
 bool SimulateData(Handle request, char[] body, int size)
 {
-	strcopy(body, size + 1, "{\"eligible\":true}");
+	strcopy(body, size + 1, "{\"eligible\":true,\"rank\":10}");
 	return request != null;
 }
 #endif
@@ -85,6 +86,7 @@ char snapshotPath[PLATFORM_MAX_PATH];
 
 public void OnPluginStart()
 {
+	gJumpEnabled = CreateConVar("test_top_jumpstats_enabled", "1");
 	BuildPath(Path_SM, gSpool, sizeof(gSpool), "%s", RP_DIRECTORY_JUMPS);
 	BuildPath(Path_SM, original, sizeof(original), "%s/%s.replay", RP_DIRECTORY_JUMPS, TEST_ID);
 	FormatJumpReplayPath(legacy, sizeof(legacy), 12345, 0, 260, 0, 0);
@@ -92,6 +94,24 @@ public void OnPluginStart()
 	QueueInit();
 	Check(RefreshEnvironment(), "fixture config");
 	CheckClaims();
+	CheckPairing();
+	Check(!ReplayDistanceAllowed(279.99) && !ReplayDistanceAllowed(280.0)
+		&& !ReplayDistanceAllowed(280.00003) && ReplayDistanceAllowed(280.0001), "strict ranked distance cutoff");
+	JSON_Object verdict = new JSON_Object();
+	verdict.SetBool("eligible", true);
+	Check(!IsTopTen(verdict), "missing rank fails closed");
+	verdict.SetInt("rank", 0);
+	Check(!IsTopTen(verdict), "unranked jump");
+	verdict.SetInt("rank", 1);
+	Check(IsTopTen(verdict), "first place");
+	verdict.SetInt("rank", 10);
+	Check(IsTopTen(verdict), "tenth place");
+	verdict.SetInt("rank", 11);
+	Check(!IsTopTen(verdict), "eleventh place");
+	verdict.SetInt("rank", 5);
+	verdict.SetBool("eligible", false);
+	Check(!IsTopTen(verdict), "server veto");
+	verdict.Cleanup(); delete verdict;
 	Check(!QueueSavedJump("../invalid", original) && !QueueSavedJump(TEST_ID, legacy), "reject unexpected source paths");
 	Check(!CaptureLegacyPB(legacy, 12345, 0, 0, 281.803, 260, GetTime()), "reject stale replay");
 	char steam[32];
@@ -167,6 +187,55 @@ public Action PublishLegacy(Handle timer)
 
 // Exercise a report without a replay, two contenders, interrupted upload,
 // retry state changes and a stale completion against the real filesystem.
+void CheckPairing()
+{
+	for (int first = 0; first < 2; first++)
+	{
+		JumpReplayUploadHeader header;
+		header.account = 12345;
+		header.modeIndex = first;
+		header.typeIndex = 0;
+		header.distance = 285.5;
+		char normal[37], block[37];
+		UUID_GenerateV7(normal, sizeof(normal));
+		UUID_GenerateV7(block, sizeof(block));
+		HoldReport(12345, first, 0, 285.5, 0, "{\"jumped_at_unix\":1797110544,\"block\":null}");
+		header.timestamp = first ? 1797110546 : 1797110545;
+		header.block = first ? 260 : 0;
+		Check(HoldReplay(header, first ? block : normal, false), "first save accepted");
+		HoldReport(12345, first, 0, 285.5, 260, "{\"jumped_at_unix\":1797110544,\"block\":260}");
+		header.block = first ? 0 : 260;
+		header.timestamp = first ? 1797110545 : 1797110546;
+		Check(HoldReplay(header, first ? normal : block, false) == !first, "block wins either order");
+		Check(gPendingLandings.Length == 1, "one landing for both categories");
+		FlushLandings(true);
+		int reports, replays;
+		DirectoryListing files = OpenDirectory(gQueueDir);
+		char name[128], path[PLATFORM_MAX_PATH], id[37];
+		FileType kind;
+		while (files.GetNext(name, sizeof(name), kind))
+		{
+			if (kind != FileType_File) continue;
+			FormatEx(path, sizeof(path), "%s/%s", gQueueDir, name);
+			strcopy(id, sizeof(id), name);
+			Check(ReadJob(path, id), "paired job readable");
+			if (gReporting)
+			{
+				Check(StrContains(gReportBody, "\"jumped_at_unix\":1797110546") != -1, "report uses winning replay timestamp");
+				reports++;
+			}
+			else
+			{
+				Check(StrEqual(id, block), "block file selected");
+				replays++;
+			}
+			Check(DeleteFile(path), "retire paired fixture");
+		}
+		delete files;
+		Check(reports == 2 && replays == 1, "two categories and one replay");
+	}
+}
+
 void CheckClaims()
 {
 	char id[UUID_STRING_LENGTH], pending[96], path[PLATFORM_MAX_PATH], old[PLATFORM_MAX_PATH];

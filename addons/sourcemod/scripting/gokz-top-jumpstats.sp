@@ -18,8 +18,8 @@
 #pragma newdecls required
 #pragma semicolon 1
 
-#define GOKZ_TOP_REPLAYS_VERSION "0.5.0"
-#define GOKZ_TOP_REPLAYS_USER_AGENT "gokz-top-replays/" ... GOKZ_TOP_REPLAYS_VERSION
+#define GOKZ_TOP_REPLAYS_VERSION GOKZ_VERSION
+#define GOKZ_TOP_REPLAYS_USER_AGENT "gokz-top-jumpstats/" ... GOKZ_TOP_REPLAYS_VERSION
 #define GOKZ_TOP_REPLAYS_MAX_URL_LENGTH 512
 #define GOKZ_TOP_REPLAYS_MAX_PATH_LENGTH 512
 #define GOKZ_TOP_REPLAYS_MAX_RESPONSE_LENGTH 1024
@@ -42,39 +42,41 @@ enum struct JumpReplayUploadHeader
 
 public Plugin myinfo =
 {
-	name = "GOKZ Top Replays",
+	name = "GOKZ Top Jumpstats",
 	author = "Cinyan10",
-	description = "Eligible jump replay uploads for gokz-top",
+	description = "Jump personal bests and replay uploads",
 	version = GOKZ_TOP_REPLAYS_VERSION,
 	url = "https://gokz.top"
 };
 
 ConVar gCV_RequestTimeout;
-ConVar gCV_Hibernate;
+ConVar gCV_Hibernate, gJumpEnabled;
 char gSpool[PLATFORM_MAX_PATH], gEnvironment[512], gKey[256], gActiveEnvironment[512];
 int gAttempts, gNextPoll;
 char gActiveID[UUID_STRING_LENGTH];
 bool gBusy, gHibernating, gOwnsCopy;
 Handle gActiveRequest;
+ArrayList gPendingLandings;
 char gActivePath[PLATFORM_MAX_PATH];
 
-#include "gokz-top-replays/header.sp"
-#include "gokz-top-replays/helpers.sp"
-#include "gokz-top-replays/reports.sp"
-#include "gokz-top-replays/queue.sp"
-#include "gokz-top-replays/events.sp"
-#include "gokz-top-replays/http.sp"
+#include "gokz-top-jumpstats/header.sp"
+#include "gokz-top-jumpstats/helpers.sp"
+#include "gokz-top-jumpstats/reports.sp"
+#include "gokz-top-queue.inc"
+#include "gokz-top-jumpstats/queue.sp"
+#include "gokz-top-jumpstats/landing.sp"
+#include "gokz-top-jumpstats/events.sp"
+#include "gokz-top-jumpstats/http.sp"
 
 public void OnPluginStart()
 {
 	BuildPath(Path_SM, gSpool, sizeof(gSpool), "data/gokz-top-replays");
 	CreateDirectory(gSpool, 448);
 	QueueInit();
+	gJumpEnabled = CreateConVar("gokz_top_jumpstats_enabled", "1", "Enable jump reports and uploads.");
 	gCV_Hibernate = FindConVar("sv_hibernate_when_empty");
-	RegAdminCmd("sm_topreplays_retry", CommandRetry, ADMFLAG_ROOT);
-	RegAdminCmd("sm_topreplays_status", CommandStatus, ADMFLAG_ROOT);
 	CreateTimer(0.5, TimerWorker, _, TIMER_REPEAT);
-	LogMessage("[gokz-top-replays] version=%s uploads=event-driven queue=files", GOKZ_TOP_REPLAYS_VERSION);
+	LogMessage("[gokz-top-jumpstats] version=%s uploads=event-driven queue=files", GOKZ_TOP_REPLAYS_VERSION);
 }
 
 public void OnAllPluginsLoaded()
@@ -85,14 +87,16 @@ public void OnAllPluginsLoaded()
 public void OnPluginEnd()
 {
 	// An unfinished claim expires even if this process exits abruptly.
+	FlushLandings(true);
 	delete gActiveRequest;
 	delete gQueueListing;
 }
 
 public Action TimerWorker(Handle timer)
 {
+	FlushLandings();
 	UpdateWorkerSleep(gCV_Hibernate != null && gCV_Hibernate.BoolValue, GetClientCount(true));
-	if (!gHibernating && !gBusy && GetTime() >= gNextPoll && RefreshEnvironment())
+	if (gJumpEnabled.BoolValue && !gHibernating && !gBusy && GetTime() >= gNextPoll && RefreshEnvironment())
 	{
 		QueueTick();
 	}
@@ -120,7 +124,7 @@ public void GOKZ_JS_OnLanding(Jump jump)
 
 public void GOKZ_RP_OnJumpReplaySaved(int client, const char[] jumpID, const char[] filePath)
 {
-	if (RefreshEnvironment()) QueueSavedJump(jumpID, filePath);
+	if (gJumpEnabled.BoolValue && RefreshEnvironment()) QueueSavedJump(jumpID, filePath);
 }
 
 void UpdateWorkerSleep(bool enabled, int clients)

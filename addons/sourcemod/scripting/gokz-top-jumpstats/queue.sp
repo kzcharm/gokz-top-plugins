@@ -26,14 +26,14 @@ void JobPath(char[] path, int length, const char[] id, int attempts, int due, co
 	FormatEx(path, length, "%s/%s.%d.%d.%s", gQueueDir, id, attempts, due, state);
 }
 
-bool EnqueueJump(const char[] signature, const char[] id, bool copy)
+bool EnqueueJump(const char[] signature, const char[] id, bool copy, const JumpReplayUploadHeader header)
 {
 	// Repeated forwards must not publish the same save again after a claim.
 	for (int i = 0; i < sizeof(gRecentJumps); i++)
 	{
 		if (StrEqual(gRecentJumps[i], signature)) return !copy;
 	}
-	if (!PublishJob(id, copy ? Queue_Copy : Queue_Original, "")) return false;
+	if (!HoldReplay(header, id, copy)) return false;
 	strcopy(gRecentJumps[gRecentIndex], sizeof(gRecentJumps[]), signature);
 	gRecentIndex = (gRecentIndex + 1) % sizeof(gRecentJumps);
 	return true;
@@ -43,20 +43,24 @@ bool EnqueueJump(const char[] signature, const char[] id, bool copy)
 // Never persist the server key. A temporary file is invisible to readers.
 bool PublishJob(const char[] id, QueueKind kind, const char[] body)
 {
-	if (!IsJumpID(id) || !gEnvironment[0]) return false;
+	return PublishForEnvironment(id, kind, body, gEnvironment);
+}
+
+bool PublishForEnvironment(const char[] id, QueueKind kind, const char[] body, const char[] environment)
+{
+	if (!IsJumpID(id) || !environment[0]) return false;
 	char path[PLATFORM_MAX_PATH], temp[PLATFORM_MAX_PATH], nonce[UUID_STRING_LENGTH];
 	JobPath(path, sizeof(path), id, 0, 0, "pending");
 	UUID_GenerateV7(nonce, sizeof(nonce));
 	FormatEx(temp, sizeof(temp), "%s/%s.part", gQueueDir, nonce);
 	File file = OpenFile(temp, "wb");
-	bool ok = file != null && file.WriteInt8(view_as<int>(kind)) && file.WriteInt16(strlen(gEnvironment))
-		&& file.WriteString(gEnvironment, false) && (!body[0] || file.WriteString(body, false))
-		&& file.Position == 3 + strlen(gEnvironment) + strlen(body);
+	bool ok = file != null && WriteJobHeader(file, view_as<int>(kind), environment) && (!body[0] || file.WriteString(body, false))
+		&& file.Position == 3 + strlen(environment) + strlen(body);
 	delete file;
 	if (!ok || !RenameFile(path, temp))
 	{
 		if (FileExists(temp)) DeleteFile(temp);
-		LogError("[gokz-top-replays] Cannot publish job %s", id);
+		LogError("[gokz-top-jumpstats] Cannot publish job %s", id);
 		return false;
 	}
 	if (gQueueListing != null) gQueueDirty = true;
@@ -68,11 +72,9 @@ bool ReadJob(const char[] path, const char[] id)
 {
 	File file = OpenFile(path, "rb");
 	if (file == null) return false;
-	int kind, length;
+	int kind;
 	char environment[512];
-	bool ok = file.ReadInt8(kind) && file.ReadInt16(length) && length > 0 && length < sizeof(environment)
-		&& file.ReadString(environment, sizeof(environment), length) == length;
-	environment[ok ? length : 0] = '\0';
+	bool ok = ReadJobHeader(file, kind, environment, sizeof(environment));
 	if (!ok || !StrEqual(environment, gEnvironment))
 	{
 		delete file;
@@ -152,7 +154,7 @@ void QueueTick()
 		if (gQueueListing == null)
 		{
 			gNextPoll = gQueueWake;
-			LogError("[gokz-top-replays] Unable to open queue directory");
+			LogError("[gokz-top-jumpstats] Unable to open queue directory");
 			return;
 		}
 	}
@@ -184,7 +186,7 @@ void ReleaseClaim(const char[] state, int due)
 	if (!LockJob(gActiveID, lock, sizeof(lock))) return;
 	JobPath(target, sizeof(target), gActiveID, gAttempts, due, state);
 	if (!RenameFile(target, gClaim) && FileExists(gClaim))
-		LogError("[gokz-top-replays] Cannot reschedule %s", gActiveID);
+		LogError("[gokz-top-jumpstats] Cannot reschedule %s", gActiveID);
 	RemoveDir(lock);
 	if (due && due < gQueueWake) gQueueWake = due;
 }
@@ -199,10 +201,17 @@ void CompleteClaim(bool accepted)
 		if (accepted) gCompleted++;
 		else gRejected++;
 		if (gOwnsCopy && FileExists(gActivePath) && !DeleteFile(gActivePath))
-			LogError("[gokz-top-replays] Cannot remove private snapshot %s", gActiveID);
+			LogError("[gokz-top-jumpstats] Cannot remove private snapshot %s", gActiveID);
 	}
-	else if (FileExists(gClaim)) LogError("[gokz-top-replays] Cannot retire job %s", gActiveID);
+	else if (FileExists(gClaim)) LogError("[gokz-top-jumpstats] Cannot retire job %s", gActiveID);
 	RemoveDir(lock);
+}
+
+public void GOKZTop_OnDiagnostics(int client, const char[] section)
+{
+	if (StrEqual(section, "retry")) CommandRetry(client, 0);
+	else if (section[0] && !StrEqual(section, "queue") && !StrEqual(section, "doctor")) return;
+	CommandStatus(client, 0);
 }
 
 public Action CommandRetry(int client, int args)
@@ -216,7 +225,8 @@ public Action CommandRetry(int client, int args)
 
 public Action CommandStatus(int client, int args)
 {
-	ReplyToCommand(client, "Jump replays: configured=%d source=%s queue=files busy=%d sleeping=%d accepted=%d rejected=%d",
-		gKey[0] != '\0', LibraryExists("gokz-replays-jump-saved") ? "save" : "PB", gBusy, gHibernating, gCompleted, gRejected);
+	ReplyToCommand(client, "Jump replays: configured=%d source=%s queue=files busy=%d sleeping=%d accepted=%d rejected=%d pairing=%d",
+		gKey[0] != '\0', LibraryExists("gokz-replays-jump-saved") ? "save" : "PB", gBusy, gHibernating, gCompleted, gRejected,
+		gPendingLandings == null ? 0 : gPendingLandings.Length);
 	return Plugin_Handled;
 }

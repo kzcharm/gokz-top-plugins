@@ -5,6 +5,22 @@ bool JobURL(const char[] path, char[] url, int length)
 	return Format(url, length, "%s%s", gActiveEnvironment, suffix) < length - 1;
 }
 
+bool ReplayDistanceAllowed(float distance)
+{
+	// Compare the same four-decimal distance that the ranking API sees.
+	char units[32];
+	return distance > 280.0 && FormatJumpDistance(distance, units, sizeof(units))
+		&& !StrEqual(units, "280.0000");
+}
+
+bool IsTopTen(JSON_Object body)
+{
+	if (body == null || body.GetKeyType("eligible") != Type_Bool || !body.GetBool("eligible")
+		|| body.GetKeyType("rank") != Type_Int) return false;
+	int rank = body.GetInt("rank");
+	return rank >= 1 && rank <= 10;
+}
+
 void SendClaimedJob()
 {
 	if (gReporting)
@@ -16,6 +32,12 @@ void SendClaimedJob()
 	if (!gActivePath[0] || !ReadJumpReplayUploadHeader(gActivePath, header))
 	{
 		FinishJob(422);
+		return;
+	}
+	// Also apply the cutoff to outstanding files written by previous versions.
+	if (!ReplayDistanceAllowed(header.distance))
+	{
+		CompleteClaim(false);
 		return;
 	}
 	char endpoint[512];
@@ -78,12 +100,13 @@ public void OnJobComplete(Handle request, bool failure, bool requestSuccessful, 
 	char response[1024];
 	bool read = ReadHTTPResponseBody(request, response, sizeof(response)); CloseJobRequest(request);
 	JSON_Object body = read ? json_decode(response) : null;
-	if (body == null || body.GetKeyType("eligible") != Type_Bool)
+	if (body == null || body.GetKeyType("eligible") != Type_Bool
+		|| (body.GetBool("eligible") && body.GetKeyType("rank") != Type_Int))
 	{
 		if (body != null) { body.Cleanup(); delete body; }
 		FinishJob(0); return;
 	}
-	bool eligible = body.GetBool("eligible"); body.Cleanup(); delete body;
+	bool eligible = IsTopTen(body); body.Cleanup(); delete body;
 	if (!eligible) { FinishJob(409); return; }
 
 	SendJobRequest(true, "/v1/jumpstats/replay");
@@ -91,7 +114,7 @@ public void OnJobComplete(Handle request, bool failure, bool requestSuccessful, 
 
 void FinishJob(int status)
 {
-	LogMessage("[gokz-top-replays] %s=%s attempt=%d status=%d", gReporting ? "report" : "job", gActiveID, gAttempts, status);
+	if (status < 200 || status >= 300) LogMessage("[gokz-top-jumpstats] %s=%s attempt=%d status=%d", gReporting ? "report" : "job", gActiveID, gAttempts, status);
 	if (status == 401 || status == 403) ReleaseClaim("auth", 0);
 	else if (status == 0 || status == 429 || status >= 500)
 	{

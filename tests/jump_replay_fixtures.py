@@ -49,7 +49,7 @@ class Receiver(BaseHTTPRequestHandler):
         attempts.append(params["mode"][0])
         if len(attempts) == 1:
             return self.respond(503)
-        self.respond(200, b'{"eligible": true}')
+        self.respond(200, b'{"eligible": true, "rank": 10}')
 
     def do_POST(self):
         assert self.path == "/v1/jumpstats/replay"

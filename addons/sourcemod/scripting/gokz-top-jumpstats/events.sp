@@ -18,9 +18,11 @@ bool QueueSavedJump(const char[] jumpID, const char[] filePath)
 	char expected[PLATFORM_MAX_PATH];
 	BuildPath(Path_SM, expected, sizeof(expected), "%s/%s.replay", RP_DIRECTORY_JUMPS, jumpID);
 	if (!StrEqual(filePath, expected)) return false;
+	JumpReplayUploadHeader header;
+	if (!ReadJumpReplayUploadHeader(filePath, header) || !ReplayDistanceAllowed(header.distance)) return false;
 	char signature[48];
 	FormatEx(signature, sizeof(signature), "uuid:%s", jumpID);
-	return EnqueueJump(signature, jumpID, false);
+	return EnqueueJump(signature, jumpID, false, header);
 }
 
 // Stock GOKZ writes a mutable filename two seconds after the PB notification.
@@ -61,7 +63,7 @@ public Action TimerLegacyPB(Handle timer, DataPack pack)
 bool CaptureLegacyPB(const char[] path, int account, int type, int mode, float distance, int block, int started)
 {
 	JumpReplayUploadHeader header;
-	if (!ReadJumpReplayUploadHeader(path, header) || header.account != account || header.typeIndex != type
+	if (!ReplayDistanceAllowed(distance) || !ReadJumpReplayUploadHeader(path, header) || header.account != account || header.typeIndex != type
 		|| header.modeIndex != mode || header.block != block || header.distance != distance
 		|| header.timestamp < started) return false;
 
@@ -78,7 +80,7 @@ bool CaptureLegacyPB(const char[] path, int account, int type, int mode, float d
 	}
 	char signature[128];
 	FormatEx(signature, sizeof(signature), "pb:%d:%d:%d:%d:%08x:%d", account, type, mode, block, view_as<int>(distance), header.timestamp);
-	if (EnqueueJump(signature, id, true)) return true;
+	if (EnqueueJump(signature, id, true, saved)) return true;
 	DeleteFile(copy);
 	return false;
 }

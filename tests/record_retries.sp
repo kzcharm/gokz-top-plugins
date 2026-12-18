@@ -1,9 +1,10 @@
-// Dedicated test server only. Own SQLite/spool; synthetic requests never leave the server.
+// Dedicated test server only. Private file queue; synthetic requests never leave the server.
 #include <sourcemod>
 #include <SteamWorks>
 #include <gokz/top>
 
 #define AskPluginLoad2 RecordsUnusedAsk
+#define GOKZTop_OnDiagnostics IgnoreDiagnostics
 #define OnPluginStart RecordsUnusedStart
 #define OnMapStart RecordsUnusedMap
 // Keep included production forwards private to this probe; real events must
@@ -32,7 +33,7 @@
 
 int sAssertions;
 char sID[] = "01900000-0000-7000-8000-000000000098";
-bool TestBodySize(Handle request, int &size) { size = 0; return request != null && false; }
+bool TestBodySize(Handle request, int &size) { size = 0; return request == null; }
 bool TestHeader(Handle request, const char[] header, char[] value, int capacity)
 {
  if (request == null || !StrEqual(header, "Retry-After")) return false;
@@ -41,28 +42,36 @@ bool TestHeader(Handle request, const char[] header, char[] value, int capacity)
 void Check(bool condition, const char[] label) { if (!condition) SetFailState("record-retries-test: %s", label); sAssertions++; }
 void Response(const char[] state, int status, const char[] expected)
 {
- char sql[512];
- Format(sql, sizeof(sql), "UPDATE jobs SET state='%s',attempts=0,next=0,error=''", state); Queue_SQL(sql);
+ RecordJob job;
+ JobRead(sID, job);
+ job.attempts = job.due = 0;
+ strcopy(job.state, sizeof(job.state), state);
+ SaveJob(job);
  DataPack context = new DataPack(); context.WriteString(sID); context.WriteString(state); context.WriteCell(0);
  Handle request = new DataPack(); int before = GetTime();
  OnRecordHTTPComplete(request, status == 0, status != 0, view_as<EHTTPStatusCode>(status), context);
- DBResultSet row = SQL_Query(gDB, "SELECT state,attempts,next,canonical,replay FROM jobs");
- Check(row != null && row.FetchRow(), "job retained");
- char actual[64]; row.FetchString(0, actual, sizeof(actual)); Check(StrEqual(actual, expected), "correct retry state");
+ Check(JobRead(sID, job), "job retained");
+ Check(StrEqual(job.state, expected), "correct retry state");
  bool retry = StrEqual(state, expected);
- Check(row.FetchInt(1) == (retry ? 1 : 0), "attempt accounting");
- Check(!retry || row.FetchInt(2) >= before + 120, "Retry-After respected");
- row.FetchString(3, actual, sizeof(actual)); Check(StrEqual(actual, sID), "canonical UUID preserved");
- row.FetchString(4, actual, sizeof(actual)); Check(StrEqual(actual, "private.replay"), "spool reference preserved");
- delete row;
+ Check(job.attempts == (retry ? 1 : 0), "attempt accounting");
+ Check(!retry || job.due >= before + 120, "Retry-After respected");
+ Check(StrEqual(job.canonical, sID), "canonical UUID preserved");
+ Check(StrEqual(job.replay, "private.replay"), "spool reference preserved");
 }
 public void OnPluginStart()
 {
- char error[256], sql[512]; gDB = SQLite_UseDatabase("gokz-top-record-retry-tests", error, sizeof(error));
- Check(gDB != null, "private SQLite"); Queue_SQL("DROP TABLE IF EXISTS jobs"); Queue_CreateTables();
- Format(sql, sizeof(sql), "INSERT INTO jobs(id,environment,server,payload,canonical,replay) VALUES('%s','https://fixture.invalid','test','{}','%s','private.replay')", sID, sID); Queue_SQL(sql);
+ BuildPath(Path_SM, gSpool, sizeof(gSpool), "data/record_retries-fixture-%d", GetTime());
+	CreateDirectory(gSpool, 448);
+	Queue_Init();
+	Check(gDue != null, "private file queue");
+ RecordJob job;
+ strcopy(job.id, sizeof(job.id), sID);
+ strcopy(job.environment, sizeof(job.environment), "http://127.0.0.1");
+ strcopy(job.canonical, sizeof(job.canonical), sID);
+ strcopy(job.replay, sizeof(job.replay), "private.replay");
+ Check(SaveJob(job), "save initial run");
  Response("record",404,"record"); Response("replay",404,"replay"); Response("reconcile",404,"reconcile");
  Response("record",408,"record"); Response("replay",429,"replay"); Response("replay",503,"replay"); Response("replay",0,"replay");
  Response("record",401,"auth"); Response("record",403,"auth"); Response("replay",409,"rejected"); Response("record",422,"rejected");
- PrintToServer("[record-retries-test] PASS assertions=%d",sAssertions); delete gDB;
+ PrintToServer("[record-retries-test] PASS assertions=%d",sAssertions);
 }

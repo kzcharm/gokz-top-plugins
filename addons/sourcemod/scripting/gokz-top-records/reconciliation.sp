@@ -44,16 +44,20 @@ public void GlobalAPI_OnRequestFinished(Handle request, GlobalAPIRequestData hDa
 	if (!steam[0] || !mode[0]) return;
 	// Only a unique captured finish can be associated. Ambiguous retries remain
 	// separate for operator review instead of merging equal-time runs.
-	DBResultSet rows = SQL_Query(gDB, "SELECT id,payload,steam2 FROM jobs WHERE upstream=0 AND relay=0 ORDER BY id DESC");
-	if (rows == null) return;
 	int matches;
 	char match[37];
-	while (rows.FetchRow())
+	ArrayList jobs = PlayerJobs(steam);
+	if (!observed[0] && jobs == null) return;
+	int count = observed[0] ? 1 : jobs.Length;
+	for (int i; i < count; i++)
 	{
 		char id[37], payload[4096], player[32], runMode[16];
-		rows.FetchString(2, player, sizeof(player));
-		rows.FetchString(0, id, sizeof(id)); rows.FetchString(1, payload, sizeof(payload));
-		if (observed[0] && !StrEqual(observed, id)) continue;
+		if (observed[0]) strcopy(id, sizeof(id), observed);
+		else jobs.GetString(i, id, sizeof(id));
+		RecordJob job;
+		if (!JobRead(id, job) || job.relay || job.upstream) continue;
+		strcopy(player, sizeof(player), job.steam);
+		strcopy(payload, sizeof(payload), job.payload);
 		JSON_Object run = json_decode(payload);
 		if (run == null) continue;
 		run.GetString("mode", runMode, sizeof(runMode));
@@ -66,12 +70,14 @@ public void GlobalAPI_OnRequestFinished(Handle request, GlobalAPIRequestData hDa
 		}
 		run.Cleanup(); delete run;
 	}
-	delete rows;
 	if (matches == 1)
 	{
-		char query[256];
-		Format(query, sizeof(query), "UPDATE jobs SET upstream=%d,state=CASE WHEN canonical='' THEN state ELSE 'reconcile' END,next=0 WHERE id='%s'", upstream, match);
-		Queue_SQL(query);
+		RecordJob job;
+		if (!JobRead(match, job)) return;
+		job.upstream = upstream;
+		job.due = 0;
+		if (job.canonical[0]) strcopy(job.state, sizeof(job.state), "reconcile");
+		SaveJob(job);
 	}
 	else if (matches > 1) LogError("Ambiguous GlobalAPI record %d: %d captured finishes; manual reconciliation required", upstream, matches);
 }

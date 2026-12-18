@@ -15,7 +15,6 @@ void Eligibility_Init()
 	delete sFilterNext;
 	sFilterFlags = new StringMap();
 	sFilterNext = new StringMap();
-	Queue_SQL("CREATE TABLE IF NOT EXISTS record_filters (environment TEXT NOT NULL,map TEXT NOT NULL,flags TEXT NOT NULL,PRIMARY KEY(environment,map))");
 }
 
 void Eligibility_Key(const char[] environment, const char[] map, char[] key, int capacity)
@@ -31,54 +30,51 @@ int Eligibility_Mask(int mode, int teleports)
 	return (teleports > 0 ? 1 : 3) << (mode * 2);
 }
 
+void FilterPath(const char[] key, char[] path, int size)
+{
+	int hash = 5381;
+	for (int i; key[i]; i++) hash = hash * 33 + key[i];
+	FormatEx(path, size, "%s/filters/%08x.bin", gSpool, hash);
+}
+
 bool Eligibility_Load(const char[] environment, const char[] map, int flags[256])
 {
 	char key[1024];
 	Eligibility_Key(environment, map, key, sizeof(key));
 	if (sFilterFlags.GetArray(key, flags, sizeof(flags))) return true;
-	char escapedEnv[1024], escapedMap[1024], query[2304], encoded[513];
-	gDB.Escape(environment, escapedEnv, sizeof(escapedEnv));
-	gDB.Escape(map, escapedMap, sizeof(escapedMap));
-	Format(query, sizeof(query), "SELECT flags FROM record_filters WHERE environment='%s' AND map='%s'", escapedEnv, escapedMap);
-	DBResultSet row = SQL_Query(gDB, query);
-	bool found = row != null && row.FetchRow();
-	if (found) row.FetchString(0, encoded, sizeof(encoded));
-	delete row;
-	if (!found || strlen(encoded) != 512) return false;
-	for (int stage = 0; stage < 256; stage++)
-	{
-		int high = Eligibility_Hex(encoded[stage * 2]), low = Eligibility_Hex(encoded[stage * 2 + 1]);
-		if (high < 0 || low < 0 || high > 3) return false;
-		flags[stage] = high * 16 + low;
-	}
-	sFilterFlags.SetArray(key, flags, sizeof(flags));
-	return true;
-}
-
-int Eligibility_Hex(int value)
-{
-	if (value >= '0' && value <= '9') return value - '0';
-	if (value >= 'a' && value <= 'f') return value - 'a' + 10;
-	return -1;
+	char path[PLATFORM_MAX_PATH], stored[1024];
+	FilterPath(key, path, sizeof(path));
+	File input = OpenFile(path, "rb");
+	if (input == null) return false;
+	bool valid = input.ReadString(stored, sizeof(stored)) > 0 && StrEqual(key, stored)
+		&& input.Read(flags, sizeof(flags), 4) == sizeof(flags);
+	delete input;
+	if (valid) sFilterFlags.SetArray(key, flags, sizeof(flags));
+	return valid;
 }
 
 void Eligibility_Store(const char[] environment, const char[] map, const int flags[256])
 {
-	char key[1024], encoded[513], digits[] = "0123456789abcdef";
+	char key[1024];
 	Eligibility_Key(environment, map, key, sizeof(key));
-	sFilterFlags.SetArray(key, flags, sizeof(flags));
 	sFilterNext.SetValue(key, GetTime() + 60);
-	for (int stage = 0; stage < 256; stage++)
-	{
-		encoded[stage * 2] = digits[(flags[stage] >> 4) & 15];
-		encoded[stage * 2 + 1] = digits[flags[stage] & 15];
-	}
-	encoded[512] = '\0';
-	char escapedEnv[1024], escapedMap[1024], query[3072];
-	gDB.Escape(environment, escapedEnv, sizeof(escapedEnv));
-	gDB.Escape(map, escapedMap, sizeof(escapedMap));
-	Format(query, sizeof(query), "INSERT OR REPLACE INTO record_filters(environment,map,flags) VALUES('%s','%s','%s')", escapedEnv, escapedMap, encoded);
-	Queue_SQL(query);
+	int previous[256];
+	bool changed = !sFilterFlags.GetArray(key, previous, sizeof(previous));
+	for (int i; i < sizeof(previous) && !changed; i++) changed = previous[i] != flags[i];
+	if (!changed) return;
+	sFilterFlags.SetArray(key, flags, sizeof(flags));
+	char path[PLATFORM_MAX_PATH], temp[PLATFORM_MAX_PATH];
+	FormatEx(path, sizeof(path), "%s/filters", gSpool);
+	if (!DirExists(path) && !CreateDirectory(path, 448)) return;
+	FilterPath(key, path, sizeof(path));
+	FormatEx(temp, sizeof(temp), "%s.tmp", path);
+	File output = OpenFile(temp, "wb");
+	if (output == null) return;
+	bool ok = output.WriteString(key, true) && output.Write(flags, sizeof(flags), 4) && output.Flush();
+	delete output;
+	if (!ok) { DeleteFile(temp); return; }
+	if (FileExists(path)) DeleteFile(path);
+	RenameFile(path, temp);
 }
 
 RecordFilterDecision Eligibility_Check(const char[] environment, const char[] map, int stage, int mode, int teleports)
@@ -235,13 +231,11 @@ bool Eligibility_IsFilterRejection(const char[] response)
 
 void Eligibility_RejectQueued(const char[] id)
 {
-	char query[256];
-	Format(query, sizeof(query), "SELECT environment,payload FROM jobs WHERE id='%s' AND canonical=''", id);
-	DBResultSet row = SQL_Query(gDB, query);
-	if (row == null || !row.FetchRow()) { delete row; return; }
-	char environment[512], payload[4096];
-	row.FetchString(0, environment, sizeof(environment)); row.FetchString(1, payload, sizeof(payload));
-	delete row;
+	RecordJob job;
+	if (!JobRead(id, job) || job.canonical[0]) return;
+	char payload[4096], environment[512];
+	strcopy(payload, sizeof(payload), job.payload);
+	strcopy(environment, sizeof(environment), job.environment);
 	JSON_Object body = json_decode(payload);
 	if (body != null)
 	{
@@ -264,35 +258,6 @@ void Eligibility_RejectQueued(const char[] id)
 void Eligibility_Discard(const char[] id)
 {
 	if (!IsRecordUUID(id)) return;
-	char query[256];
-	Format(query, sizeof(query), "DELETE FROM jobs WHERE id='%s' AND canonical=''", id);
-	if (!Queue_SQL(query) || SQL_GetAffectedRows(gDB) == 0) return;
-	// Only remove our own derived spool filenames, never upstream replay files.
-	char path[PLATFORM_MAX_PATH];
-	Format(path, sizeof(path), "%s/%s.replay", gSpool, id);
-	if (FileExists(path)) DeleteFile(path);
-	Format(path, sizeof(path), "%s/%s.part", gSpool, id);
-	if (FileExists(path)) DeleteFile(path);
-	Format(gLastStatus, sizeof(gLastStatus), "Skipped unsupported map/mode record %s", id);
-	LogMessage("event=skip_unsupported record=%s", id);
-}
-
-void Eligibility_PruneQueue(const char[] environment, const char[] server, const char[] legacy)
-{
-	static char cursor[37], previousEnv[512], previousServer[37], previousLegacy[37];
-	if (!StrEqual(previousEnv, environment) || !StrEqual(previousServer, server) || !StrEqual(previousLegacy, legacy)) cursor[0] = '\0';
-	strcopy(previousEnv, sizeof(previousEnv), environment); strcopy(previousServer, sizeof(previousServer), server); strcopy(previousLegacy, sizeof(previousLegacy), legacy);
-	char escaped[1024], query[2048];
-	gDB.Escape(environment, escaped, sizeof(escaped));
-	Format(query, sizeof(query), "SELECT id,payload FROM jobs WHERE environment='%s' AND server IN ('%s','%s') AND canonical='' AND state IN ('record','filters','auth','rejected') AND id>'%s' ORDER BY id LIMIT 32", escaped, server, legacy, cursor);
-	DBResultSet rows = SQL_Query(gDB, query);
-	bool found;
-	while (rows != null && rows.FetchRow())
-	{
-		char id[37], payload[4096]; rows.FetchString(0, id, sizeof(id)); rows.FetchString(1, payload, sizeof(payload));
-		strcopy(cursor, sizeof(cursor), id); found = true;
-		if (Eligibility_Payload(environment, payload) == RecordFilters_Unsupported) Eligibility_Discard(id);
-	}
-	delete rows;
-	if (!found) cursor[0] = '\0';
+	RecordJob job;
+	if (JobRead(id, job) && !job.canonical[0]) DropJob(id);
 }

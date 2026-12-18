@@ -8,7 +8,7 @@ void Capture_FormatGlobalTime(float time, char[] output, int capacity)
 
 public void GOKZ_OnTimerStart_Post(int client, int course)
 {
-	if (!IsClientInGame(client) || IsFakeClient(client)) return;
+	if (!gRecordsEnabled.BoolValue || !IsClientInGame(client) || IsFakeClient(client)) return;
 	if (Relay_IsRestoring(client))
 	{
 		// The producer will restore the archived UUID and cumulative evidence.
@@ -85,7 +85,7 @@ public void GOKZ_OnTimerEnd_Post(int client, int course, float time, int telepor
 	delete body;
 	if (!Queue_Insert(gGUID[client], gEnvironment[client], gServer[client], payload, steam2))
 	{
-		LogError("CRITICAL: cannot persist completed run %s payload=%s", gGUID[client], payload);
+		LogError("CRITICAL: cannot persist completed run %s", gGUID[client]);
 	}
 	gRun[client] = false;
 }

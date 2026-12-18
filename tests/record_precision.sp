@@ -2,6 +2,7 @@
 #include <sourcemod>
 #include <SteamWorks>
 #define AskPluginLoad2 RecordsPrecisionUnusedAsk
+#define GOKZTop_OnDiagnostics IgnoreDiagnostics
 #define OnPluginStart RecordsPrecisionUnusedStart
 #define OnMapStart RecordsPrecisionUnusedMap
 #define SteamWorks_GetHTTPResponseBodySize PrecisionBodySize
@@ -74,12 +75,19 @@ public void OnPluginStart()
 	Precision(10.000999, "10.000");
 	Precision(0.008, "0.008");
 	Precision(1234.56789, "1234.567");
-	char error[256];
-	gDB = SQLite_UseDatabase("gokz-top-record-precision-tests", error, sizeof(error));
-	Check(gDB != null, "private SQLite");
-	Queue_SQL("DROP TABLE IF EXISTS jobs");
-	Queue_CreateTables();
-	Queue_SQL("INSERT INTO jobs(id,environment,server,payload,steam2,canonical,state) VALUES('01900000-0000-7000-8000-000000000001','','','{\"mode\":\"KZT\",\"stage\":0,\"teleports\":0,\"time\":\"35.288\"}','STEAM_1:0:123','01900000-0000-7000-8000-000000000001','done')");
+	BuildPath(Path_SM, gSpool, sizeof(gSpool), "data/record_precision-fixture-%d", GetTime());
+	CreateDirectory(gSpool, 448);
+	Queue_Init();
+	Check(gDue != null, "private file queue");
+	RecordJob job;
+	char id[] = "01900000-0000-7000-8000-000000000001";
+	strcopy(job.id, sizeof(job.id), id);
+	strcopy(job.environment, sizeof(job.environment), "http://127.0.0.1");
+	strcopy(job.canonical, sizeof(job.canonical), id);
+	strcopy(job.state, sizeof(job.state), "done");
+	strcopy(job.steam, sizeof(job.steam), "STEAM_1:0:123");
+	strcopy(job.payload, sizeof(job.payload), "{\"mode\":\"KZT\",\"stage\":0,\"teleports\":0,\"time\":\"35.288\"}");
+	Check(SaveJob(job), "save run");
 	GlobalAPIRequestData data = new GlobalAPIRequestData();
 	data.RequestType = GlobalAPIRequestType_POST;
 	data.Status = 200;
@@ -90,22 +98,18 @@ public void OnPluginStart()
 	data.SetFloat("time", 35.288997);
 	strcopy(sResponse, sizeof(sResponse), "{\"record_id\":123456}");
 	GlobalAPI_OnRequestFinished(view_as<Handle>(123), data);
-	DBResultSet rows = SQL_Query(gDB, "SELECT upstream,state FROM jobs");
-	Check(rows != null && rows.FetchRow(), "durable job exists");
-	Check(rows.FetchInt(0) == 123456, "record_id captured");
-	char state[32]; rows.FetchString(1, state, sizeof(state));
+	Check(JobRead(id, job), "durable job exists");
+	Check(job.upstream == 123456, "record_id captured");
+	char state[32]; strcopy(state, sizeof(state), job.state);
 	Check(StrEqual(state, "reconcile"), "completed job wakes for identity reconciliation");
-	delete rows;
 	// Relay jobs must never attach an unrelated upstream record with equal stats.
-	Queue_SQL("UPDATE jobs SET upstream=0,state='done',relay=1");
+	job.upstream = 0; job.relay = true; strcopy(job.state, sizeof(job.state), "done"); SaveJob(job);
 	GlobalAPI_OnRequestFinished(view_as<Handle>(124), data);
-	rows = SQL_Query(gDB, "SELECT upstream,state FROM jobs");
-	Check(rows != null && rows.FetchRow(), "relay job retained");
-	Check(rows.FetchInt(0) == 0, "relay excluded from heuristic upstream matching");
-	rows.FetchString(1, state, sizeof(state));
+	Check(JobRead(id, job), "relay job retained");
+	Check(job.upstream == 0, "relay excluded from heuristic upstream matching");
+	strcopy(state, sizeof(state), job.state);
 	Check(StrEqual(state, "done"), "relay queue state untouched by upstream response");
-	delete rows;
 	data.Cleanup(); delete data;
 	PrintToServer("[record-precision-test] PASS assertions=%d", sAssertions);
-	delete gDB;
+
 }

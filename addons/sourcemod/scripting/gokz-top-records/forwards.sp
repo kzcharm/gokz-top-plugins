@@ -1,13 +1,10 @@
 void Call_OnRecordAccepted(const char[] id, const char[] canonical)
 {
-	char query[256];
-	Format(query, sizeof(query), "SELECT environment,payload FROM jobs WHERE id='%s'", id);
-	DBResultSet rows = SQL_Query(gDB, query);
-	if (rows == null || !rows.FetchRow()) { delete rows; return; }
+	RecordJob job;
+	if (!JobRead(id, job)) return;
 	char environment[512], payload[4096];
-	rows.FetchString(0, environment, sizeof(environment));
-	rows.FetchString(1, payload, sizeof(payload));
-	delete rows;
+	strcopy(environment, sizeof(environment), job.environment);
+	strcopy(payload, sizeof(payload), job.payload);
 	JSON_Object run = json_decode(payload);
 	if (run == null) return;
 	char steam[32], map[PLATFORM_MAX_PATH], modeName[8], time[32];

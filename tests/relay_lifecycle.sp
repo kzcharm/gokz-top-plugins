@@ -8,6 +8,7 @@
 #include <gokz/relay>
 
 #define AskPluginLoad2 LifecycleUnusedAsk
+#define GOKZTop_OnDiagnostics IgnoreDiagnostics
 #define OnPluginStart LifecycleUnusedStart
 #define OnMapStart LifecycleUnusedMap
 #define LibraryExists TestLibrary
@@ -77,6 +78,7 @@ int TestTick() { return sTick; }
 float TestInterval() { return 1.0 / 128.0; }
 ConVar TestConVar(const char[] name)
 {
+	if (StrEqual(name, "hostport")) return CreateConVar("test_lifecycle_port", "10000");
 	for (int i = 0; i < sizeof(sSettingNames); i++) if (StrEqual(name, sSettingNames[i])) return sTestCVars[i];
 	return null;
 }
@@ -110,12 +112,7 @@ Handle TestCreateRequest(EHTTPMethod method, const char[] url)
 	SetFailState("Unexpected lifecycle HTTP request method=%d URL=%s", method, url);
 	return null;
 }
-int Jobs()
-{
-	DBResultSet rows = SQL_Query(gDB, "SELECT count(*) FROM jobs");
-	if (rows == null || !rows.FetchRow()) SetFailState("Cannot read isolated lifecycle jobs");
-	int count = rows.FetchInt(0); delete rows; return count;
-}
+int Jobs() { return gDue.Size; }
 void Check(bool condition, const char[] label) { if (!condition) SetFailState("relay-lifecycle-test: %s", label); sAssertions++; }
 void Replies(ConVarQueryResult result, const char[] fps = "300", const char[] yaw = "0.022")
 {
@@ -139,10 +136,11 @@ bool EvidenceValid(const char[] evidence)
 }
 public void OnPluginStart()
 {
-	char error[256]; gDB = SQLite_UseDatabase("gokz-top-relay-lifecycle-tests", error, sizeof(error));
-	Check(gDB != null, "private lifecycle database");
-	Queue_SQL("DROP TABLE IF EXISTS jobs"); Queue_SQL("DROP TABLE IF EXISTS record_filters");
-	Queue_CreateTables(); Eligibility_Init();
+	BuildPath(Path_SM, gSpool, sizeof(gSpool), "data/relay_lifecycle-fixture-%d", GetTime());
+	CreateDirectory(gSpool, 448);
+	Queue_Init();
+	gRecordsEnabled = CreateConVar("test_lifecycle_enabled", "1");
+	Check(gDue != null, "private file queue"); Eligibility_Init();
 	int flags[256]; flags[0] = 3 << 4; Eligibility_Store("https://relay-test.invalid", "relay_test", flags);
 	for (int i = 0; i < sizeof(sSettingNames); i++)
 	{
@@ -303,5 +301,5 @@ public void OnPluginStart()
 	Fresh(); GOKZ_OnTimerStart_Post(1, 0); GOKZ_OnTimerEnd_Post(1, 0, 12.0, 0);
 	Check(Jobs() == 1 && !gRun[1], "genuine fresh start and normal finish still queue once");
 	PrintToServer("[relay-lifecycle-test] PASS assertions=%d", sAssertions);
-	delete gDB;
+
 }

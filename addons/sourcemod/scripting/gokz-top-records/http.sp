@@ -1,32 +1,27 @@
 void HTTP_Next()
 {
-	char environment[512], key[256], server[37], escaped[1024], query[2048];
+	char environment[512], key[256], server[37];
 	GOKZTop_GetHTTPConfig(environment, sizeof(environment), key, sizeof(key));
 	GOKZTop_GetServerSteamID(server, sizeof(server));
 	if (!key[0] || !server[0]) return;
 	char legacy[37];
 	gCV_Server.GetString(legacy, sizeof(legacy));
 	if (!IsRecordUUID(legacy)) legacy[0] = '\0';
-	Eligibility_PruneQueue(environment, server, legacy);
 	if (!StrEqual(key, gAuthKey))
 	{
-		Queue_SQL("UPDATE jobs SET state=CASE WHEN canonical='' THEN 'record' ELSE 'accepted' END,next=0 WHERE state='auth'");
+		gAuthGeneration -= 2;
 		strcopy(gAuthKey, sizeof(gAuthKey), key);
 	}
-	gDB.Escape(environment, escaped, sizeof(escaped));
-	Format(query, sizeof(query), "SELECT id,payload,state,canonical,replay,upstream,attempts,eligible,replay_done FROM jobs WHERE environment='%s' AND server IN ('%s','%s') AND state IN ('record','filters','accepted','reconcile','replay') AND next<=%d ORDER BY next,id LIMIT 1", escaped, server, legacy, GetTime());
-	DBResultSet rows = SQL_Query(gDB, query);
-	if (rows == null || !rows.FetchRow()) { delete rows; return; }
+	RecordJob job;
+	if (!NextJob(environment, server, legacy, job)) return;
 	char id[37], payload[4096], state[32], canonical[37], replay[PLATFORM_MAX_PATH];
-	rows.FetchString(0, id, sizeof(id));
-	rows.FetchString(1, payload, sizeof(payload));
-	rows.FetchString(2, state, sizeof(state));
-	rows.FetchString(3, canonical, sizeof(canonical));
-	rows.FetchString(4, replay, sizeof(replay));
-	int upstream = rows.FetchInt(5), attempts = rows.FetchInt(6);
-	bool eligible = rows.FetchInt(7) != 0;
-	bool replayDone = rows.FetchInt(8) != 0;
-	delete rows;
+	strcopy(id, sizeof(id), job.id);
+	strcopy(payload, sizeof(payload), job.payload);
+	strcopy(state, sizeof(state), job.state);
+	strcopy(canonical, sizeof(canonical), job.canonical);
+	strcopy(replay, sizeof(replay), job.replay);
+	int upstream = job.upstream, attempts = job.attempts;
+	bool eligible = job.eligible, replayDone = job.replayDone;
 	if (StrEqual(state, "record") || StrEqual(state, "filters"))
 	{
 		RecordFilterDecision decision = Eligibility_Payload(environment, payload);
@@ -89,6 +84,8 @@ public void OnRecordHTTPComplete(Handle request, bool failure, bool successful, 
 	int attempts = pack.ReadCell(), status = view_as<int>(statusCode);
 	delete pack;
 	gBusy = false;
+	RecordJob job;
+	if (!JobRead(id, job)) { delete request; return; }
 	Format(gLastStatus, sizeof(gLastStatus), "HTTP %d (%s)", status, state);
 	if (status >= 400 && status < 500)
 	{
@@ -97,10 +94,10 @@ public void OnRecordHTTPComplete(Handle request, bool failure, bool successful, 
 	}
 	if (!failure && successful && status >= 200 && status < 300)
 	{
-		char response[16384], query[2048];
+		char response[16384];
 		HTTP_ReadBody(request, response, sizeof(response));
 		JSON_Object body = json_decode(response);
-		Queue_State(id, state, GetTime() + 30, "Waiting for valid upload acknowledgement");
+		gDue.SetValue(id, GetTime() + 30);
 		if (body != null)
 		{
 			if (StrEqual(state, "record"))
@@ -109,8 +106,11 @@ public void OnRecordHTTPComplete(Handle request, bool failure, bool successful, 
 				body.GetString("record_uuid", canonical, sizeof(canonical));
 				if (IsRecordUUID(canonical))
 				{
-					Format(query, sizeof(query), "UPDATE jobs SET canonical='%s',state='accepted',attempts=0,next=0,eligible=%d,error='' WHERE id='%s'", canonical, body.GetBool("replay_eligible") ? 1 : 0, id);
-					if (Queue_SQL(query)) Call_OnRecordAccepted(id, canonical);
+					strcopy(job.canonical, sizeof(job.canonical), canonical);
+					strcopy(job.state, sizeof(job.state), "accepted");
+					job.attempts = job.due = 0;
+					job.eligible = body.GetBool("replay_eligible");
+					if (SaveJob(job)) Call_OnRecordAccepted(id, canonical);
 				}
 			}
 			else if (StrEqual(state, "reconcile"))
@@ -118,15 +118,20 @@ public void OnRecordHTTPComplete(Handle request, bool failure, bool successful, 
 				char result[32]; body.GetString("state", result, sizeof(result));
 				if (StrEqual(result, "verified"))
 				{
-					Format(query, sizeof(query), "UPDATE jobs SET upstream=0,state='replay',attempts=0,next=0,eligible=%d WHERE id='%s'", body.GetBool("replay_eligible") ? 1 : 0, id);
-					Queue_SQL(query);
+					job.upstream = job.attempts = job.due = 0;
+					job.eligible = body.GetBool("replay_eligible");
+					strcopy(job.state, sizeof(job.state), "replay");
+					SaveJob(job);
 				}
 				else Queue_State(id, "replay", GetTime() + 30, "Upstream reconciliation pending; inspect backend claim");
 			}
 			else if (body.GetBool("available"))
 			{
-				Format(query, sizeof(query), "UPDATE jobs SET error='',attempts=0,replay_done=1,state=CASE WHEN upstream>0 THEN 'accepted' ELSE 'done' END,next=%d WHERE id='%s'", GetTime() + 60, id);
-				Queue_SQL(query);
+				job.replayDone = true;
+				job.attempts = 0;
+				job.due = GetTime() + (job.upstream ? 60 : 300);
+				strcopy(job.state, sizeof(job.state), job.upstream ? "accepted" : "done");
+				SaveJob(job);
 			}
 			body.Cleanup(); delete body;
 		}
@@ -150,10 +155,10 @@ public void OnRecordHTTPComplete(Handle request, bool failure, bool successful, 
 			int requested = StringToInt(retry);
 			if (requested > delay) delay = requested;
 		}
-		char query[256];
-		Format(query, sizeof(query), "UPDATE jobs SET attempts=attempts+1 WHERE id='%s'", id);
-		Queue_SQL(query);
-		Queue_State(id, state, GetTime() + delay, gLastStatus);
+		job.attempts++;
+		job.due = GetTime() + delay;
+		strcopy(job.state, sizeof(job.state), state);
+		SaveJob(job);
 	}
 	else Queue_State(id, "rejected", 0, gLastStatus);
 	delete request;

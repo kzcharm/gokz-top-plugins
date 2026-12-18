@@ -1,9 +1,10 @@
-// Dedicated test server only. Own SQLite/spool; synthetic requests never leave the server.
+// Dedicated test server only. Private file queue; synthetic requests never leave the server.
 #include <sourcemod>
 #include <SteamWorks>
 #include <gokz/top>
 
 #define AskPluginLoad2 RecordsUnusedAsk
+#define GOKZTop_OnDiagnostics IgnoreDiagnostics
 #define OnPluginStart RecordsUnusedStart
 #define OnMapStart RecordsUnusedMap
 #define GOKZTop_GetHTTPConfig TestHTTPConfig
@@ -47,19 +48,25 @@ void Check(bool condition, const char[] label)
 }
 public void OnPluginStart()
 {
- char error[256];
- gDB = SQLite_UseDatabase("gokz-top-record-http-tests", error, sizeof(error));
- Check(gDB != null, "private SQLite");
- Queue_SQL("DROP TABLE IF EXISTS jobs"); Queue_CreateTables();
+ BuildPath(Path_SM, gSpool, sizeof(gSpool), "data/record_http-fixture-%d", GetTime());
+	CreateDirectory(gSpool, 448);
+	Queue_Init();
+	Check(gDue != null, "private file queue");
  Eligibility_Init();
  gCV_Server = CreateConVar("gokz_top_records_http_test_server", "");
  gCV_ReplayTimeout = CreateConVar("gokz_top_records_http_test_timeout", "900");
  BuildPath(Path_SM, sPath, sizeof(sPath), "data/record-http-fixture.replay");
  File file = OpenFile(sPath, "wb"); for (int i = 0; i < 1024; i++) file.WriteInt8(42); delete file;
- char query[2048];
- Format(query, sizeof(query), "INSERT INTO jobs(id,environment,server,payload,state,canonical,replay,eligible) VALUES('%s','http://127.0.0.1:18092','85568392936085241','{}','replay','%s','%s',1)", sID, sID, sPath);
- Check(Queue_SQL(query), "fixture job");
- // Reproduce the previous hard-coded60second absolute deadline before retesting900.
+ RecordJob job;
+ strcopy(job.id, sizeof(job.id), sID);
+ strcopy(job.canonical, sizeof(job.canonical), sID);
+ strcopy(job.state, sizeof(job.state), "replay");
+ strcopy(job.replay, sizeof(job.replay), sPath);
+ strcopy(job.environment, sizeof(job.environment), "http://127.0.0.1:18092");
+ strcopy(job.server, sizeof(job.server), "85568392936085241");
+ job.eligible = true;
+ Check(SaveJob(job), "fixture job");
+ // Reproduce the previous hard-coded60-second absolute deadline before retesting900.
  gCV_ReplayTimeout.IntValue = 60; sStarted = GetEngineTime(); HTTP_Next();
  CreateTimer(0.5, CheckHTTP, _, TIMER_REPEAT);
  PrintToServer("[record-http-test] started deadline=60 response_delay=65");
@@ -67,23 +74,19 @@ public void OnPluginStart()
 public Action CheckHTTP(Handle timer)
 {
  if (gBusy) return Plugin_Continue;
- DBResultSet row = SQL_Query(gDB, "SELECT state,attempts,replay_done,next FROM jobs");
- Check(row != null && row.FetchRow(), "durable job retained");
- char state[32]; row.FetchString(0, state, sizeof(state));
+ RecordJob job; Check(JobRead(sID, job), "durable job retained");
  if (sPhase == 0)
  {
-  Check(StrEqual(state, "replay") && row.FetchInt(1) == 1 && row.FetchInt(2) == 0, "60second transfer is queued for retry");
+  Check(StrEqual(job.state, "replay") && job.attempts == 1 && !job.replayDone, "60second transfer is queued for retry");
   Check(GetEngineTime() - sStarted >= 59.0 && FileExists(sPath), "deadline reproduced and spool retained");
-  delete row;
   PrintToServer("[record-http-test] reproduced deadline=60; retrying deadline=900");
   gCV_ReplayTimeout.IntValue = 900;
-  Queue_SQL("UPDATE jobs SET next=0,attempts=0"); sPhase = 1; sStarted = GetEngineTime(); HTTP_Next();
+  job.due = job.attempts = 0; SaveJob(job); sPhase = 1; sStarted = GetEngineTime(); HTTP_Next();
   return Plugin_Continue;
  }
- Check(StrEqual(state, "done") && row.FetchInt(2) == 1, "65second upload acknowledged and persisted");
+ Check(StrEqual(job.state, "done") && job.replayDone, "65-second upload acknowledged and persisted");
  Check(GetEngineTime() - sStarted >= 64.0 && FileExists(sPath), "transfer exceeded old deadline");
- delete row;
  PrintToServer("[record-http-test] PASS assertions=%d elapsed=%.1f", sAssertions, GetEngineTime() - sStarted);
- DeleteFile(sPath); delete gDB;
+ DeleteFile(sPath); DropJob(sID);
  return Plugin_Stop;
 }

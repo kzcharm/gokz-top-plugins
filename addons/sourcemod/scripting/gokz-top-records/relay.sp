@@ -5,7 +5,10 @@ static char sStoppedID[MAXPLAYERS + 1][37], sStoppedEvidence[MAXPLAYERS + 1][GOK
 
 void Relay_Init()
 {
-	Queue_SQL("CREATE TABLE IF NOT EXISTS relay_receipts (id TEXT PRIMARY KEY,completion TEXT NOT NULL,evidence TEXT NOT NULL,result TEXT NOT NULL)");
+	char path[PLATFORM_MAX_PATH];
+	FormatEx(path, sizeof(path), "%s/receipts", gSpool);
+	if (!DirExists(path) && !CreateDirectory(path, 448) && !DirExists(path))
+		SetFailState("Cannot create relay receipt directory");
 }
 
 bool Relay_Available()
@@ -260,25 +263,23 @@ public void GOKZ_Relay_OnCompleted(const char[] completionJson, const char[] evi
 	if (completion == null) return;
 	char id[37]; completion.GetString("run_id", id, sizeof(id));
 	if (!Relay_UUID(id)) { completion.Cleanup(); delete completion; return; }
-	char query[20480];
-	Format(query, sizeof(query), "SELECT completion,evidence FROM relay_receipts WHERE id='%s'", id);
-	DBResultSet receipt = SQL_Query(gDB, query);
-	if (receipt == null) { completion.Cleanup(); delete completion; return; }
-	if (receipt.FetchRow())
+	char path[PLATFORM_MAX_PATH], part[PLATFORM_MAX_PATH];
+	FormatEx(path, sizeof(path), "%s/receipts/%s.receipt", gSpool, id);
+	if (FileExists(path))
 	{
 		char previousCompletion[4096], previousEvidence[GOKZ_RELAY_EVIDENCE_MAX];
-		receipt.FetchString(0, previousCompletion, sizeof(previousCompletion)); receipt.FetchString(1, previousEvidence, sizeof(previousEvidence));
-		bool identical = StrEqual(previousCompletion, completionJson) && StrEqual(previousEvidence, evidence);
+		File receipt = OpenFile(path, "rb");
+		bool identical = receipt != null && receipt.ReadString(previousCompletion, sizeof(previousCompletion)) >= 0
+			&& receipt.ReadString(previousEvidence, sizeof(previousEvidence)) >= 0 && StrEqual(previousCompletion, completionJson) && StrEqual(previousEvidence, evidence);
 		delete receipt;
 		completion.Cleanup(); delete completion;
 		if (identical) GOKZ_Relay_AcknowledgeCompletion(id, "gokz.top");
 		else LogError("Conflicting relay delivery %s; receipt retained", id);
 		return;
 	}
-	delete receipt;
 	JSON_Object saved = evidence[0] ? json_decode(evidence) : null;
 	JSON_Object body = saved != null ? Relay_Record(completion, saved) : null;
-	bool durable = true, valid = body != null;
+	bool durable = true;
 	if (body != null)
 	{
 		char environment[512], server[37], steam2[32], payload[4096];
@@ -291,10 +292,11 @@ public void GOKZ_Relay_OnCompleted(const char[] completionJson, const char[] evi
 	}
 	if (durable)
 	{
-		char escapedCompletion[8192], escapedEvidence[GOKZ_RELAY_EVIDENCE_MAX * 2];
-		gDB.Escape(completionJson, escapedCompletion, sizeof(escapedCompletion)); gDB.Escape(evidence, escapedEvidence, sizeof(escapedEvidence));
-		Format(query, sizeof(query), "INSERT INTO relay_receipts(id,completion,evidence,result) VALUES('%s','%s','%s','%s')", id, escapedCompletion, escapedEvidence, valid ? "queued" : "rejected");
-		if (Queue_SQL(query)) GOKZ_Relay_AcknowledgeCompletion(id, "gokz.top");
+		FormatEx(part, sizeof(part), "%s.part", path);
+		File file = OpenFile(part, "wb");
+		bool ready = file != null && file.WriteString(completionJson, true) && file.WriteString(evidence, true) && file.Flush();
+		delete file;
+		if (ready && RenameFile(path, part)) GOKZ_Relay_AcknowledgeCompletion(id, "gokz.top");
 	}
 	if (saved != null) { saved.Cleanup(); delete saved; }
 	completion.Cleanup(); delete completion;
@@ -303,9 +305,6 @@ public void GOKZ_Relay_OnCompleted(const char[] completionJson, const char[] evi
 public void GOKZ_Relay_OnReplaySaved(const char[] runID, const char[] filePath)
 {
 	if (!Relay_Available() || !Relay_UUID(runID)) return;
-	char query[256];
-	Format(query, sizeof(query), "SELECT id FROM jobs WHERE id='%s' AND relay=1 AND state NOT IN ('done','rejected')", runID);
-	DBResultSet row = SQL_Query(gDB, query);
-	if (row != null && row.FetchRow()) RegisterReplay(runID, filePath);
-	delete row;
+	RecordJob job;
+	if (JobRead(runID, job) && job.relay) RegisterReplay(runID, filePath);
 }

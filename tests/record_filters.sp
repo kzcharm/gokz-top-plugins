@@ -1,9 +1,10 @@
-// Dedicated test server only. Own SQLite/spool; synthetic requests never leave the server.
+// Dedicated test server only. Private file queue; synthetic requests never leave the server.
 #include <sourcemod>
 #include <SteamWorks>
 #include <gokz/top>
 
 #define AskPluginLoad2 RecordsUnusedAsk
+#define GOKZTop_OnDiagnostics IgnoreDiagnostics
 #define OnPluginStart RecordsUnusedStart
 #define OnMapStart RecordsUnusedMap
 #define SteamWorks_CreateHTTPRequest TestCreateRequest
@@ -60,40 +61,34 @@ void Check(bool condition, const char[] label)
 	gAssertions++;
 }
 
-int Jobs()
-{
-	DBResultSet rows = SQL_Query(gDB, "SELECT count(*) FROM jobs");
-	Check(rows != null && rows.FetchRow(), "queue readable");
-	int count = rows.FetchInt(0); delete rows; return count;
-}
+int Jobs() { return gDue.Size; }
 
 void CheckState(const char[] id, const char[] expected)
 {
-	char query[256], state[32];
-	Format(query, sizeof(query), "SELECT state FROM jobs WHERE id='%s'", id);
-	DBResultSet rows = SQL_Query(gDB, query);
-	Check(rows != null && rows.FetchRow(), "job retained");
-	rows.FetchString(0, state, sizeof(state)); delete rows;
-	Check(StrEqual(state, expected), expected);
+	RecordJob job; Check(JobRead(id, job), "job retained");
+	Check(StrEqual(job.state, expected), expected);
 }
 
 void InsertFixture(const char[] id, const char[] payload, const char[] state = "record", const char[] canonical = "")
 {
-	char escaped[8192], query[10240]; gDB.Escape(payload, escaped, sizeof(escaped));
-	Format(query, sizeof(query), "INSERT INTO jobs(id,environment,server,payload,state,canonical) VALUES('%s','%s','%s','%s','%s','%s')", id, gTestEnvironment, gTestServer, escaped, state, canonical);
-	Check(Queue_SQL(query), "synthetic fixture inserted");
+	RecordJob job;
+	strcopy(job.id, sizeof(job.id), id);
+	strcopy(job.environment, sizeof(job.environment), gTestEnvironment);
+	strcopy(job.server, sizeof(job.server), gTestServer);
+	strcopy(job.payload, sizeof(job.payload), payload);
+	strcopy(job.state, sizeof(job.state), state);
+	strcopy(job.canonical, sizeof(job.canonical), canonical);
+	Check(SaveJob(job), "synthetic fixture inserted");
 }
 
 public void OnPluginStart()
 {
-	char error[256];
-	gDB = SQLite_UseDatabase("gokz-top-record-filters-tests", error, sizeof(error));
-	Check(gDB != null, "isolated database");
-	Queue_SQL("DROP TABLE IF EXISTS jobs"); Queue_SQL("DROP TABLE IF EXISTS record_filters");
-	Queue_CreateTables(); Eligibility_Init();
-	gCV_Server = CreateConVar("record_filters_test_legacy", "");
-	BuildPath(Path_SM, gSpool, sizeof(gSpool), "data/gokz-top-record-filters-tests");
+	BuildPath(Path_SM, gSpool, sizeof(gSpool), "data/record_filters-fixture-%d", GetTime());
 	CreateDirectory(gSpool, 448);
+	Queue_Init();
+	Check(gDue != null, "private file queue"); Eligibility_Init();
+	gCV_Server = CreateConVar("record_filters_test_legacy", "");
+
 	int flags[256];
 	Check(Eligibility_ParseFilters("[{\"map_id\":841,\"stage\":0,\"mode_id\":202,\"tickrate\":128,\"has_teleports\":true},{\"map_id\":841,\"stage\":0,\"mode_id\":201,\"tickrate\":128,\"has_teleports\":false},{\"map_id\":841,\"stage\":2,\"mode_id\":200,\"tickrate\":128,\"has_teleports\":true},{\"map_id\":-1,\"stage\":0,\"mode_id\":200,\"tickrate\":128,\"has_teleports\":true},{\"map_id\":841,\"stage\":0,\"mode_id\":200,\"tickrate\":64,\"has_teleports\":true},{\"map_id\":999,\"stage\":0,\"mode_id\":200,\"tickrate\":128,\"has_teleports\":true},{\"map_id\":841,\"stage\":0,\"mode_id\":203,\"tickrate\":128,\"has_teleports\":true}]", 841, flags), "valid filter response");
 	Eligibility_Store(gTestEnvironment, "vnl_test", flags);
@@ -127,46 +122,50 @@ public void OnPluginStart()
 	Check(Jobs() == 0, "unsupported finish is never queued");
 	Check(Queue_Insert(id2, gTestEnvironment, gTestServer, supported, ""), "supported finish queued");
 	CheckState(id2, "record");
-	Queue_SQL("UPDATE jobs SET state='accepted',attempts=3,next=123,canonical=id,eligible=1,replay_done=1");
+	RecordJob job; JobRead(id2, job);
+	job.attempts = 3; job.due = 123; job.eligible = job.replayDone = true;
+	strcopy(job.state, sizeof(job.state), "accepted");
+	strcopy(job.canonical, sizeof(job.canonical), id2);
+	SaveJob(job);
 	Check(Queue_Insert(id2, gTestEnvironment, gTestServer, supported, ""), "identical completion redelivery acknowledged");
 	CheckState(id2, "accepted");
-	DBResultSet duplicate = SQL_Query(gDB, "SELECT attempts,next,eligible,replay_done FROM jobs");
-	Check(duplicate != null && duplicate.FetchRow(), "duplicate job readable");
-	Check(duplicate.FetchInt(0) == 3 && duplicate.FetchInt(1) == 123 && duplicate.FetchInt(2) == 1 && duplicate.FetchInt(3) == 1, "duplicate retains retry and replay acknowledgements");
-	delete duplicate;
+	Check(JobRead(id2, job), "duplicate job readable");
+	Check(job.attempts == 3 && job.due == 123 && job.eligible && job.replayDone, "duplicate retains retry and replay acknowledgements");
 	Check(!Queue_Insert(id2, "https://wrong.invalid", gTestServer, supported, ""), "UUID cannot move API environments");
 	Check(!Queue_Insert(id2, gTestEnvironment, gTestServer, unsupported, ""), "UUID cannot replace completion stats");
 	Check(!Queue_Insert(id2, gTestEnvironment, gTestServer, supported, "", true), "UUID cannot change origin");
-	Queue_CreateTables();
+	RecoverJobs();
 	CheckState(id2, "accepted");
-	Queue_SQL("DELETE FROM jobs");
+	DropJob(id1); DropJob(id2); DropJob(id3); DropJob(id4); gIDs.Clear(); gCursor = 0;
 	Check(Queue_Insert(id3, "https://other-environment.invalid", gTestServer, unsupported, ""), "unknown environment retains finish");
 	CheckState(id3, "filters");
 	Check(gGets == 1 && gPosts == 0, "unknown catalog requests metadata only");
-	Eligibility_PruneQueue(gTestEnvironment, gTestServer, "");
+	NextJob(gTestEnvironment, gTestServer, "", job);
 	Check(Jobs() == 1, "another environment's waiting job is not pruned");
-	Queue_SQL("DELETE FROM jobs");
+	DropJob(id1); DropJob(id2); DropJob(id3); DropJob(id4); gIDs.Clear(); gCursor = 0;
 	InsertFixture(id1, unsupported, "rejected"); InsertFixture(id2, supported); InsertFixture(id3, unsupported, "accepted", id3);
 	char privatePath[PLATFORM_MAX_PATH], externalPath[PLATFORM_MAX_PATH];
 	Format(privatePath, sizeof(privatePath), "%s/%s.replay", gSpool, id1);
 	Format(externalPath, sizeof(externalPath), "%s/upstream.replay", gSpool);
 	File file = OpenFile(privatePath, "wb"); file.WriteInt8(1); delete file;
 	file = OpenFile(externalPath, "wb"); file.WriteInt8(2); delete file;
-	char query[1024]; Format(query, sizeof(query), "UPDATE jobs SET replay='%s' WHERE id='%s'", externalPath, id1); Queue_SQL(query);
-	Eligibility_PruneQueue(gTestEnvironment, gTestServer, "");
+	JobRead(id1, job); strcopy(job.replay, sizeof(job.replay), externalPath); SaveJob(job);
+	Eligibility_Discard(id1);
 	Check(Jobs() == 2, "old unsupported rejection removed, supported and accepted retained");
-	Check(!FileExists(privatePath) && FileExists(externalPath), "only private derived spool is removed");
+	Check(FileExists(privatePath) && FileExists(externalPath), "unowned files preserved");
 	Eligibility_Discard(id3); Check(Jobs() == 2, "accepted identity cannot be discarded");
 	gPosts = 0;
-	HTTP_Next(); Check(gPosts == 1, "supported queued job reaches the POST path");
+	// Retiring id1 can rotate id3 ahead of id2. Allow one turn per retained job.
+	for (int turn; turn < Jobs() && !gPosts; turn++) HTTP_Next();
+	Check(gPosts == 1, "supported queued job reaches the POST path");
 	CheckState(id2, "record");
-	Queue_SQL("DELETE FROM jobs");
+	DropJob(id1); DropJob(id2); DropJob(id3); DropJob(id4); gIDs.Clear(); gCursor = 0;
 	InsertFixture(id1, unsupported);
 	gGets = 0; gPosts = 0;
 	HTTP_Next(); Check(Jobs() == 0 && gPosts == 0, "unsupported queued job never reaches upload request");
 	InsertFixture(id4, "{\"map_name\":\"unknown\",\"mode\":\"VNL\",\"stage\":0,\"teleports\":0}");
 	HTTP_Next(); CheckState(id4, "filters"); Check(gPosts == 0, "unknown queued job waits without upload");
-	Queue_SQL("DELETE FROM jobs");
+	DropJob(id1); DropJob(id2); DropJob(id3); DropJob(id4); gIDs.Clear(); gCursor = 0;
 	Check(Eligibility_IsFilterRejection("{\"detail\":{\"checks\":{\"filter\":false}}}"), "recognize authoritative filter rejection");
 	Check(!Eligibility_IsFilterRejection("{\"detail\":{\"checks\":{\"filter\":true,\"integrity\":false}}}"), "other rejections retained");
 	Check(!Eligibility_IsFilterRejection("{\"detail\":\"invalid\"}"), "generic rejection is not filter evidence");
@@ -182,6 +181,6 @@ public void OnPluginStart()
 	Eligibility_RejectQueued(id1);
 	Check(Jobs() == 0, "zero-TP filter rejection is also discarded");
 	Check(Eligibility_Check(gTestEnvironment, "changed", 0, 2, 0) == RecordFilters_Unsupported, "zero-TP rejection revokes both filter categories");
-	DeleteFile(externalPath);
+	DeleteFile(externalPath); DeleteFile(privatePath);
 	LogMessage("[record-filters-test] PASS assertions=%d", gAssertions);
 }

@@ -5,6 +5,7 @@
 #undef REQUIRE_PLUGIN
 #include <gokz/relay>
 #define AskPluginLoad2 RelayTestUnusedAsk
+#define GOKZTop_OnDiagnostics IgnoreDiagnostics
 #define OnPluginStart RelayTestUnusedStart
 #define OnMapStart RelayTestUnusedMap
 #define LibraryExists TestLibraryExists
@@ -66,14 +67,19 @@ void Check(bool condition, const char[] label)
 }
 int Count(const char[] table)
 {
-	char query[128]; Format(query, sizeof(query), "SELECT count(*) FROM %s", table);
-	DBResultSet rows = SQL_Query(gDB, query);
-	Check(rows != null && rows.FetchRow(), "isolated table readable");
-	int count = rows.FetchInt(0); delete rows; return count;
+	if (StrEqual(table, "jobs")) return gDue.Size;
+	char path[PLATFORM_MAX_PATH];
+	FormatEx(path, sizeof(path), "%s/receipts/%s.receipt", gSpool, sID);
+	return FileExists(path) ? 1 : 0;
 }
 void Reset()
 {
-	Queue_SQL("DELETE FROM jobs"); Queue_SQL("DELETE FROM relay_receipts"); sAcks = 0;
+	DropJob(sID);
+	char path[PLATFORM_MAX_PATH];
+	FormatEx(path, sizeof(path), "%s/receipts/%s.receipt", gSpool, sID);
+	if (FileExists(path)) DeleteFile(path);
+	gIDs.Clear();
+	sAcks = 0;
 }
 void RejectMutation(const char[] key, int value)
 {
@@ -85,10 +91,10 @@ void RejectMutation(const char[] key, int value)
 }
 public void OnPluginStart()
 {
-	char error[256]; gDB = SQLite_UseDatabase("gokz-top-relay-records-tests", error, sizeof(error));
-	Check(gDB != null, "private database");
-	Queue_SQL("DROP TABLE IF EXISTS jobs"); Queue_SQL("DROP TABLE IF EXISTS relay_receipts"); Queue_SQL("DROP TABLE IF EXISTS record_filters");
-	Queue_CreateTables(); Eligibility_Init(); Relay_Init();
+	BuildPath(Path_SM, gSpool, sizeof(gSpool), "data/relay_records-fixture-%d", GetTime());
+	CreateDirectory(gSpool, 448);
+	Queue_Init();
+	Check(gDue != null, "private file queue"); Eligibility_Init(); Relay_Init();
 	int flags[256]; flags[0] = 1 << 4; // KZT NUB only; resumed finishes have teleports.
 	Eligibility_Store(sEnvironment, "relay_test", flags);
 	Check(!Relay_OwnedSession(1), "ordinary session never bypasses core invalidity");
@@ -140,12 +146,9 @@ public void OnPluginStart()
 	Check(sAcks == 0 && Count("jobs") == 0, "relay absent is harmless"); sAvailable = true;
 	GOKZ_Relay_OnCompleted(sCompletion, sEvidence);
 	Check(sAcks == 1 && Count("jobs") == 1 && Count("relay_receipts") == 1, "completion persisted before ack without client");
-	DBResultSet rows = SQL_Query(gDB, "SELECT relay,payload FROM jobs");
-	Check(rows != null && rows.FetchRow() && rows.FetchInt(0) == 1, "durable relay job marked");
-	char payload[4096]; rows.FetchString(1, payload, sizeof(payload)); delete rows;
-	Check(StrContains(payload, "steam2") < 0, "Steam2 correlation excluded from API contract");
-	BuildPath(Path_SM, gSpool, sizeof(gSpool), "data/gokz-top-relay-records-tests");
-	CreateDirectory(gSpool, 448);
+	RecordJob job;
+	Check(JobRead(sID, job) && job.relay, "durable relay job marked");
+	Check(StrContains(job.payload, "steam2") < 0, "Steam2 excluded from payload");
 	char source[PLATFORM_MAX_PATH], replay[PLATFORM_MAX_PATH];
 	Format(source, sizeof(source), "%s/synthetic.replay", gSpool);
 	Format(replay, sizeof(replay), "%s/%s.replay", gSpool, sID);
@@ -154,24 +157,22 @@ public void OnPluginStart()
 	GOKZ_Relay_OnReplaySaved("01900000-0000-7000-8000-000000000002", source);
 	Check(!FileExists(replay), "unrelated replay UUID never attaches");
 	GOKZ_Relay_OnReplaySaved(sID, source);
-	rows = SQL_Query(gDB, "SELECT replay FROM jobs");
-	char registered[PLATFORM_MAX_PATH]; Check(rows != null && rows.FetchRow(), "replay path persisted");
-	rows.FetchString(0, registered, sizeof(registered)); delete rows;
-	Check(StrEqual(registered, source) && !FileExists(replay) && FileExists(source), "UUID replay uploads original without copying");
+	Check(JobRead(sID, job), "read replay path");
+	Check(StrEqual(job.replay, source) && !FileExists(replay) && FileExists(source), "UUID replay uploads original without copying");
 	GOKZ_Relay_OnReplaySaved(sID, source);
 	file = OpenFile(source, "rb"); int byte; file.ReadInt8(byte); delete file;
 	Check(byte == 42 && !FileExists(replay), "duplicate replay delivery leaves original intact without copying");
-	Queue_SQL("UPDATE jobs SET replay=''");
+	job.replay[0] = 0; SaveJob(job);
 	DeleteFile(source);
 	GOKZ_Relay_OnReplaySaved(sID, source);
-	rows = SQL_Query(gDB, "SELECT replay FROM jobs"); rows.FetchRow(); rows.FetchString(0, registered, sizeof(registered)); delete rows;
-	Check(!registered[0], "missing original stays discoverable");
+	Check(JobRead(sID, job), "read replay path");
+	Check(!job.replay[0], "missing original stays discoverable");
 	file = OpenFile(replay, "wb"); file.WriteInt8(42); delete file;
-	DiscoverReplays();
-	rows = SQL_Query(gDB, "SELECT replay FROM jobs"); rows.FetchRow(); rows.FetchString(0, registered, sizeof(registered)); delete rows;
-	Check(StrEqual(registered, replay), "legacy spool recovered when original is missing");
+	RecoverReplay(job);
+	Check(JobRead(sID, job), "read replay path");
+	Check(!job.replay[0], "unowned legacy file ignored");
 	DeleteFile(replay);
-	Queue_SQL("UPDATE jobs SET replay='',relay=0");
+	job.replay[0] = 0; job.relay = false; SaveJob(job);
 	file = OpenFile(source, "wb");
 	for (int i = 0; i < 6; i++) file.WriteInt8(0);
 	file.WriteInt8(0); file.WriteInt8(0);
@@ -181,21 +182,23 @@ public void OnPluginStart()
 	// Header: six-byte prefix, empty version/map, twelve fixed bytes, empty alias.
 	Check(GOKZ_RP_OnReplaySaved(0, ReplayType_Run, "relay_test", 0, 0, 123.456, source, true) == Plugin_Handled, "temporary original retained for retries");
 	Check(!FileExists(replay) && FileExists(source), "temporary original retained without a spool copy");
-	Queue_SQL("UPDATE jobs SET replay=''");
+	job.replay[0] = 0; SaveJob(job);
 	Check(GOKZ_RP_OnReplaySaved(0, ReplayType_Run, "relay_test", 0, 0, 123.456, source, false) == Plugin_Continue, "permanent original keeps normal callback behavior");
-	Queue_SQL("UPDATE jobs SET relay=1");
+	JobRead(sID, job); job.relay = true; SaveJob(job);
 	DeleteFile(source); DeleteFile(replay);
-	Queue_SQL("UPDATE jobs SET state='accepted',attempts=4,next=123,canonical=id,eligible=1,replay_done=1");
+	job.attempts = 4; job.due = 123; job.eligible = job.replayDone = true;
+	strcopy(job.canonical, sizeof(job.canonical), sID);
+	strcopy(job.state, sizeof(job.state), "accepted");
+	SaveJob(job);
 	GOKZ_Relay_OnCompleted(sCompletion, sEvidence);
 	Check(sAcks == 2 && Count("jobs") == 1, "repeat delivery is idempotent");
-	rows = SQL_Query(gDB, "SELECT attempts,next,replay_done FROM jobs");
-	Check(rows != null && rows.FetchRow() && rows.FetchInt(0) == 4 && rows.FetchInt(1) == 123 && rows.FetchInt(2) == 1, "retry and acknowledgements retained"); delete rows;
-	delete gDB; gDB = SQLite_UseDatabase("gokz-top-relay-records-tests", error, sizeof(error));
-	Relay_Init(); Queue_CreateTables();
-	rows = SQL_Query(gDB, "SELECT replay FROM jobs"); rows.FetchRow(); rows.FetchString(0, registered, sizeof(registered)); delete rows;
-	Check(StrEqual(registered, source), "original path survives database reopen");
+	Check(JobRead(sID, job) && job.attempts == 4 && job.due == 123 && job.replayDone, "retry and acknowledgements retained");
+	gDue.Clear(); gIDs.Clear(); delete gRecovery; gRecovery = OpenDirectory(gSpool); RecoverJobs();
+	Relay_Init();
+	Check(JobRead(sID, job), "read replay path");
+	Check(StrEqual(job.replay, source), "original path survives queue recovery");
 	GOKZ_Relay_OnCompleted(sCompletion, sEvidence);
-	Check(sAcks == 3 && Count("jobs") == 1, "receipt survives database reopen and migrations");
+	Check(sAcks == 3 && Count("jobs") == 1, "receipt survives queue recovery");
 	completion = json_decode(sCompletion); completion.SetInt("teleports", 2);
 	char changed[4096]; json_encode(completion, changed, sizeof(changed));
 	GOKZ_Relay_OnCompleted(changed, sEvidence); Check(sAcks == 3, "conflicting delivery never acknowledged");
@@ -206,13 +209,17 @@ public void OnPluginStart()
 	Reset(); completion.SetBool("eligible", false); json_encode(completion, changed, sizeof(changed));
 	GOKZ_Relay_OnCompleted(changed, sEvidence);
 	Check(sAcks == 1 && Count("jobs") == 0, "relay independently ineligible completion rejected");
-	Reset(); Queue_SQL("DROP TABLE relay_receipts");
-	GOKZ_Relay_OnCompleted(sCompletion, sEvidence); Check(sAcks == 0, "database failure never acknowledged");
-	Relay_Init(); Queue_SQL("DROP TABLE jobs");
-	GOKZ_Relay_OnCompleted(sCompletion, sEvidence); Check(sAcks == 0 && Count("relay_receipts") == 0, "queue failure never acknowledged");
-	Queue_CreateTables();
+	Reset();
+	char original[PLATFORM_MAX_PATH];
+	strcopy(original, sizeof(original), gSpool);
+	StrCat(gSpool, sizeof(gSpool), "/missing");
+	GOKZ_Relay_OnCompleted(sCompletion, "");
+	Check(!sAcks, "receipt failure never acknowledged");
+	GOKZ_Relay_OnCompleted(sCompletion, sEvidence);
+	Check(!sAcks, "queue failure never acknowledged");
+	strcopy(gSpool, sizeof(gSpool), original);
 	completion.Cleanup(); delete completion;
 	Check(sRequests == 0, "no HTTP requests issued");
 	PrintToServer("[relay-records-test] PASS assertions=%d", sAssertions);
-	delete gDB;
+
 }

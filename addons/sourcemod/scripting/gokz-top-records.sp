@@ -23,11 +23,11 @@ public Plugin myinfo =
 	name = "GOKZ Top Records",
 	author = "KZCharm",
 	description = "Durable direct records and replay uploads to gokz.top",
-	version = "1.2.4",
+	version = GOKZ_VERSION,
 	url = "https://gokz.top"
 };
 
-Database gDB;
+ConVar gRecordsEnabled;
 GlobalForward gH_OnRecordAccepted;
 GlobalForward gH_OnRecordCheck;
 ConVar gCV_Server, gCV_ReplayTimeout;
@@ -38,6 +38,7 @@ char gSpool[PLATFORM_MAX_PATH], gLastStatus[256], gAuthKey[256];
 char gModeNames[][] = {"VNL", "SKZ", "KZT", "NKZ"};
 
 #include "gokz-top-records/validation.sp"
+#include "gokz-top-queue.inc"
 #include "gokz-top-records/queue.sp"
 #include "gokz-top-records/eligibility.sp"
 #include "gokz-top-records/capture.sp"
@@ -68,14 +69,13 @@ public void OnPluginStart()
 	AutoExecConfig(true, "gokz-top-records", "sourcemod/gokz-top");
 	BuildPath(Path_SM, gSpool, sizeof(gSpool), "data/gokz-top-records");
 	CreateDirectory(gSpool, 448);
+	gRecordsEnabled = CreateConVar("gokz_top_records_enabled", "1", "Enable run submissions.");
 	Queue_Init();
 	Eligibility_Init();
 	Validation_Init();
 	Relay_Init();
 	RegConsoleCmd("sm_topcheck", Command_Check);
 	RegConsoleCmd("sm_tc", Command_Check);
-	RegAdminCmd("sm_toprecords_queue", Command_Queue, ADMFLAG_ROOT);
-	RegAdminCmd("sm_toprecords_retry", Command_Retry, ADMFLAG_ROOT);
 	CreateTimer(1.0, Timer_Worker, _, TIMER_REPEAT);
 }
 

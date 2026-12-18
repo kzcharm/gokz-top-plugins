@@ -16,11 +16,33 @@ SourceMod plugins for integrating a GOKZ server with [GOKZ.TOP](https://gokz.top
 
 ## Upgrading to six plugins
 
-Stop all instances sharing the installation. Back up your plugins and data.
-Move the old `gokz-top-board`, `gokz-top-ljroom`, `gokz-top-reviews` and
-`gokz-top-replays` binaries to `plugins/disabled/` before starting the new package.
-The Linux upgrade script performs this step. Keep the original GOKZ recorder
+Back up your plugins and data. For a coordinated upgrade, stop all instances
+sharing the installation. Upload all six binaries and any changed translations
+and materials before starting core. Core moves the old `gokz-top-board`,
+`gokz-top-ljroom`, `gokz-top-reviews` and `gokz-top-replays` binaries into
+a new `plugins/disabled/upgrade-*` directory and unloads them on that instance.
+Other running instances keep their loaded code until reloaded or restarted.
+The Linux upgrade script can also archive the files offline. Keep the original GOKZ recorder
 `gokz-replays.smx`. The profile plugin still disables the original GOKZ profile.
+
+### Configuration migration
+
+Keep `cfg/sourcemod/gokz-top/` when upgrading. Start one instance first.
+Core imports recognized public ConVars from the old `gokz-top-*.cfg` files
+in that directory into `settings.cfg` before making API requests. Existing
+active assignments win, including zero and empty values. The last active
+assignment for a name in a file wins. Comments do not count as overrides.
+The old files remain available for rollback and are no longer executed.
+Keep credentials in `apikey.cfg`. The importer neither reads that file nor
+copies the API key. The optional web bridge keeps its separate configuration.
+
+After the first import, edit only `settings.cfg`. Use one ConVar and quoted
+value per line. Use `sm_topstatus reload` to apply edits. The completion
+comment prevents repeat imports, even after removing a setting. If a failed
+startup left a `.settings-import` directory, stop the instances sharing the
+directory, check permissions and remove the empty lock directory before retrying.
+
+### Upload queues and diagnostics
 
 The uploaders start with file queues and ignore old SQLite tasks. Old
 databases remain untouched. Existing file-based jump jobs keep their data
@@ -33,7 +55,7 @@ Use `sm_topstatus` in the server console or as root. The subcommands are
 `doctor`, `http`, `perf`, `queue`, `retry`, `reload` and `rooms`. The `rooms` subcommand replaces `sm_ljreload` and `sm_reloadlj`.
 Retry resumes paused
 jump jobs and rejected or authentication-blocked run jobs. Reload reads
-the API key and optional `cfg/sourcemod/gokz-top/settings.cfg`.
+the API key and `cfg/sourcemod/gokz-top/settings.cfg`.
 Statistics are cached for the map session. Changes on other servers may
 appear on the next map. Hibernation pauses reporting and upload dispatch.
 

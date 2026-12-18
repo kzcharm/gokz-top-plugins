@@ -117,6 +117,7 @@ jobs:
             addons materials dist/full/"${full_name}"/
           if [[ -d cfg ]]; then
             rsync -av \
+              --exclude 'apikey.cfg' \
               --exclude 'gokz-top-web-bridge*.cfg' \
               --exclude 'web-gokz*.key' \
               --exclude '.DS_Store' \
@@ -127,6 +128,7 @@ jobs:
             --exclude '/cfg/' \
             dist/full/"${full_name}"/ dist/upgrade/"${upgrade_name}"/
 
+          cp scripts/deploy-upgrade.sh dist/upgrade/"${upgrade_name}"/
           for package in dist/full/"${full_name}" dist/upgrade/"${upgrade_name}"; do
             test ! -e "${package}/addons/sourcemod/extensions/gokz_top_replay_fs.ext.so"
             for module in core servers profile maps records jumpstats; do

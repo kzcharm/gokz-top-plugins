@@ -28,6 +28,13 @@ Checks cover exact-fit session UUIDs, short/empty/escaped strings, oversized and
 malformed values, active-ban kicks, the API kick message, session cleanup, stale
 responses, unbanned players, explicit no-kick responses, and disconnected clients.
 
+## Settings migration
+
+Compile `settings_migration.sp` and load it on the empty development server.
+It uses a private data directory, checks overrides, empty values, comments,
+multi-command lines, credential exclusion and repeated imports, then removes
+its fixtures. Look for `[settings-migration-test] PASS` and unload the probe.
+
 ## Plugin deployment
 
 Run `python3 tests/test_deploy_upgrade.py` on Linux with rsync. It verifies

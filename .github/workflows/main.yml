@@ -129,7 +129,10 @@ jobs:
 
           for package in dist/full/"${full_name}" dist/upgrade/"${upgrade_name}"; do
             test ! -e "${package}/addons/sourcemod/extensions/gokz_top_replay_fs.ext.so"
-            test -s "${package}/addons/sourcemod/plugins/gokz-top-replays.smx"
+            for module in core servers profile maps records jumpstats; do
+              test -s "${package}/addons/sourcemod/plugins/gokz-top-$module.smx"
+            done
+            test "$(find "${package}/addons/sourcemod/plugins" -name '*.smx' | wc -l)" -eq 6
           done
 
           cd dist/full

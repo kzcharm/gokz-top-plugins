@@ -47,9 +47,9 @@ identity. Unload and remove the probe afterward; unloading removes its bot.
 ## Record filter queue gates
 
 Compile `record_filters.sp` with the records plugin's include paths and load it
-on a dedicated csgotest server. It uses its own SQLite database and spool and
+on a dedicated csgotest server. It uses its own file queue and
 stubs HTTP creation, so no finishes or metadata requests leave the probe. Expect
-`[record-filters-test] PASS assertions=71`, then unload and remove the probe.
+`[record-filters-test] PASS assertions=64`, then unload and remove the probe.
 
 The checks cover exact map/course/128-tick filters, wildcard rejection, all four
 modes, NKZ/KZT sharing, NUB/PRO eligibility, persisted caches, malformed responses,
@@ -57,10 +57,17 @@ API environment isolation, unknown-filter waits, skipping new unsupported jobs,
 pruning old rejected jobs before upload, private-spool cleanup, acknowledged-job
 preservation, and revoking stale positive filters after backend rejection.
 
-The real plugin's staging integration can be checked by inspecting the
-`record_filters` table in its existing private queue database after loading. A
-successful lookup stores a 512-character course-bit mask for the exact API/map
-pair. The probe never opens this real database.
+The records plugin stores filter snapshots under its port-specific queue directory.
+The probe uses a separate directory.
+
+## Staging queue validation
+
+Compile `staging_queue.sp` once without flags for records and once with
+`TEST_JUMP=1` for jump reports. Load one at a time on empty csgotest with
+both global plugins disabled. Each variant checks the staging URL and uses
+a new private queue. Expect HTTP 418 or 422 for the intentionally incomplete payloads.
+Check the record remains rejected and the invalid jump job is retired.
+Unload each probe after the callback. These checks do not submit valid scores.
 
 ## PB announcements
 
@@ -69,7 +76,7 @@ Compile `pb_announcements.sp` with the same project and SourceMod include paths 
 gokz.top dependencies installed. It exercises production PB handlers with
 synthetic API responses and captures chat output without creating players, runs,
 timers, or HTTP writes. Successful execution logs
-`[pb-announcements-test] PASS assertions=55`. Unload and remove the probe afterward.
+`[pb-announcements-test] PASS assertions=62`. Unload and remove the probe afterward.
 
 The checks cover slower finishes, PB improvements and point gains, matching PB
 dates, stale ingestion responses, delayed acknowledgements, ties, first records,
@@ -102,15 +109,15 @@ accepting the uploads. No production endpoint or player is used.
 
 `record_precision.sp` tests the records plugin against GlobalAPI float serialization,
 including the 268.601989 ->268.601 boundary, and verifies that `record_id` wakes a
-completed private SQLite job for reconciliation. Compile and load on the dedicated
+completed private file job for reconciliation. Compile and load on the dedicated
 test server only; it makes no HTTP requests and never submits a run.
 
 ## Relay record consumer
 
 Compile `relay_records.sp` with the records plugin's include paths and load it on
-`csgotest`. It uses a private SQLite database/spool, stubs HTTP and relay
+`csgotest`. It uses a private file queue, stubs HTTP and relay
 acknowledgements, and creates no game runs or public records. Expect
-`[relay-records-test] PASS assertions=59`; unload/remove the probe afterward.
+`[relay-records-test] PASS assertions=51`; unload/remove the probe afterward.
 
 It checks the relay v1/v2 completion contracts, UUIDv7/NUB/PRO classification, exact
 millisecond serialization, zero-TP queueing through PRO-only filters, cumulative anticheat evidence, malformed and legacy
@@ -161,13 +168,13 @@ outside their own checks, and remove their binaries before gameplay validation.
 Compile `record_http.sp` with the records plugin include paths and load it only
 on csgotest with a localhost fixture on port 18092. The fixture must receive
 PUT bodies and return `{"available":true}` after 65 seconds. The probe uses
-its own SQLite queue and a synthetic 1 KiB replay; it makes no API/game writes.
+its own file queue and a synthetic 1 KiB replay; it makes no API/game writes.
 It first verifies the former 60-second deadline leaves the file/job retryable,
 then retries with 900 seconds and requires a durable replay acknowledgement.
 Expect `[record-http-test] PASS`; unload/remove the probe and fixture afterward.
 
 `record_retries.sp` exercises the real HTTP completion handler with a private
-SQLite queue and no network requests. It verifies404 retries in every upload
+file queue and no network requests. It verifies 404 retries in every upload
 phase,408/429/503/network failures,Retry-After,authentication pauses,permanent
 conflict/validation rejection,and preservation of canonical IDs and spool paths.
-Expect `[record-retries-test] PASS assertions=67`.
+Expect `[record-retries-test] PASS assertions=68`.

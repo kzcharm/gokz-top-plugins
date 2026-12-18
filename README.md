@@ -8,19 +8,45 @@ SourceMod plugins for integrating a GOKZ server with [GOKZ.TOP](https://gokz.top
 | --- | --- |
 | `gokz-top-core` | Provides shared API access, authentication, and HTTP utilities for the other plugins. |
 | `gokz-top-records` | Uploads completed runs and their replays to GOKZ.TOP, with persistent queues and retries. |
-| `gokz-top-replays` | Uploads eligible jumpstat replay files recorded on the server. |
-| `gokz-top-board` | Shows player stats and course records while holding Tab. |
-| `gokz-top-profile` | Displays player profiles, ranks, ratings, tags, and scoreboard levels. |
-| `gokz-top-reviews` | Lets players rate maps and browse map comments in-game. |
-| `gokz-top-servers` | Publishes live server status, including the current map, players, and performance metrics. |
-| `gokz-top-ljroom` | Lets players teleport to detected long-jump blocks on the current map. |
+| `gokz-top-jumpstats` | Reports jump PBs and uploads eligible jump replays. |
+| `gokz-top-profile` | Displays profiles, ratings, ranks, tags, scoreboard levels and the Tab overlay. |
+| `gokz-top-maps` | Provides map reviews, comments and long-jump practice rooms. |
+| `gokz-top-servers` | Publishes server status, players and performance metrics independently. |
 | `gokz-top-web-bridge` (optional) | Connects browser players to the native server through mirror bots and shared chat. |
+
+## Upgrading to six plugins
+
+Stop all instances sharing the installation. Back up your plugins and data.
+Move the old `gokz-top-board`, `gokz-top-ljroom`, `gokz-top-reviews` and
+`gokz-top-replays` binaries to `plugins/disabled/` before starting the new package.
+The Linux upgrade script performs this step. Keep the original GOKZ recorder
+`gokz-replays.smx`. The profile plugin still disables the original GOKZ profile.
+
+The uploaders start with file queues and ignore old SQLite tasks. Old
+databases remain untouched. Existing file-based jump jobs keep their data
+directory. Both queues use a kind byte, a 16-bit API URL length, the URL and
+a type-specific payload. Run jobs use `data/gokz-top-records/v2-<hostport>` and require unique
+ports in a shared tree. Keep that folder across restarts. Files are flushed
+before publication, but sudden power loss can still lose recent writes.
+
+Use `sm_topstatus` in the server console or as root. The subcommands are
+`doctor`, `http`, `perf`, `queue`, `retry`, `reload` and `rooms`. The `rooms` subcommand replaces `sm_ljreload` and `sm_reloadlj`.
+Retry resumes paused
+jump jobs and rejected or authentication-blocked run jobs. Reload reads
+the API key and optional `cfg/sourcemod/gokz-top/settings.cfg`.
+Statistics are cached for the map session. Changes on other servers may
+appear on the next map. Hibernation pauses reporting and upload dispatch.
 
 ## Jump replay uploads
 
-Version 0.5.0 queues new jump replays and PB reports in files. It requires
-SteamWorks and uses neither a custom filesystem extension nor SQLite for
-uploads. The separate run-record uploader is unchanged.
+PB reports are independent of replay eligibility. A replay must exceed 280.0000
+units and rank 1–10 for that player, mode and jump type according to the API.
+When one landing sets a regular and a block PB, report both but prefer the block
+file for the single replay. Reports use the selected replay's timestamp.
+
+Above the cutoff, the uploader briefly holds matching notifications in memory
+for up to nine seconds while waiting for the recorder. It flushes pending
+landings on plugin unload. A crash during that window can lose those events.
 
 - On AXEKZ, update `gokz-replays.smx` with the uploader. The recorder signals
   `GOKZ_RP_OnJumpReplaySaved` after closing a UUID file. Keep that file in
@@ -41,9 +67,9 @@ while it changes state. Workers can clear abandoned locks after 60 seconds.
 The worker that claims a job owns it until completion or expiry. A crash
 after the API accepts an upload can cause a retry. Terminal jobs are removed.
 
-Use `sm_topreplays_status` to check the source (`save` or `PB`), configuration,
+Use `sm_topstatus queue` to check the source (`save` or `PB`), configuration,
 worker activity and accepted/rejected totals since this instance loaded.
-`sm_topreplays_retry` retries exhausted and authentication failures only.
+`sm_topstatus retry` retries exhausted and authentication failures only.
 
 ### Upgrading from a SQLite queue
 
@@ -73,9 +99,9 @@ plugin continues to use replay uploads alone.
 
 Use `!tabinfo` to toggle the overlay. Your preference is saved across reconnects. Hold Tab for your player card or the card of the runner you are watching. AXE replay bots use the recorded runner’s SteamID from the replay spawn event. Free camera shows your own card. An active run appears below the scoreboard with the configured GOKZ timer format, teleports and optional route progress. The card shows the public scaled rating, global and regional ranks, best ordinary LJ distance, course tier, NUB WR and both course PBs. The NUB line includes the saved teleport count when positive. PB ranks and totals use GOKZ.TOP leaderboard categories. NKZ uses the site's overall ranking scope and its own LJ mode.
 
-Install `gokz-top-board.smx` and `translations/kz_ui.phrases.txt` alongside `gokz-top-core`. The board works with the stock client. The progress plugin and local jump database are optional. The AXE PostgreSQL backend supplies saved local jump distances. The board also listens for new local jump PBs. Updating `gokz-top-records` enables immediate PB refresh after an accepted submission.
+Install `gokz-top-profile.smx` and `translations/kz_ui.phrases.txt` alongside `gokz-top-core`. The board works with the stock client. The progress plugin and local jump database are optional. The AXE PostgreSQL backend supplies saved local jump distances. The board also listens for new local jump PBs. Updating `gokz-top-records` enables immediate PB refresh after an accepted submission.
 
-When upgrading the development example, unload `kz_ui` and move `plugins/kz_ui.smx` into `plugins/disabled/` before loading `gokz-top-board`.
+When upgrading the development example, unload `kz_ui` and move `plugins/kz_ui.smx` into `plugins/disabled/` before loading `gokz-top-profile`.
 
 ## Requirements
 

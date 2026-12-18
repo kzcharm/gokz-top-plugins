@@ -1,4 +1,21 @@
-// Exercises the production modules without starting their worker or making HTTP requests.
+// Test-only uploader with private storage and a fixed loopback transport.
+#include <sourcemod>
+#include <SteamWorks>
+#include <gokz/core>
+#include <gokz/top>
+#undef REQUIRE_PLUGIN
+#include <gokz/replays>
+#undef RP_DIRECTORY_JUMPS
+#define RP_DIRECTORY_JUMPS "data/gokz-top-replays-tests"
+#define GOKZTop_GetHTTPConfig TestConfig
+#if !defined JUMP_TEST_HTTP
+ #define SteamWorks_SendHTTPRequest SimulateSend
+ #define SteamWorks_GetHTTPResponseBodySize SimulateSize
+ #define SteamWorks_GetHTTPResponseBodyData SimulateData
+#endif
+#define GOKZ_RP_OnJumpReplaySaved TestSaved
+#define GOKZ_DB_OnJumpstatPB TestPB
+#define GOKZ_JS_OnLanding TestLanding
 #define OnPluginStart UploaderStart
 #define OnPluginEnd UploaderEnd
 #define OnAllPluginsLoaded UploaderLoaded
@@ -7,6 +24,51 @@
 #undef OnPluginEnd
 #undef OnAllPluginsLoaded
 
+void TestConfig(char[] url, int size, char[] key, int length)
+{
+	strcopy(url, size, "http://127.0.0.1:18094");
+	strcopy(key, length, "fixture");
+}
+
+#if !defined JUMP_TEST_HTTP
+int requests;
+bool posting;
+bool SimulateSend(Handle request)
+{
+	RequestFrame(CompleteRequest, request);
+	return true;
+}
+
+public void CompleteRequest(Handle request)
+{
+	requests++;
+	bool upload = posting;
+	int status = requests == 1 ? 503 : upload ? 201 : 200;
+	posting = status == 200;
+	if (upload)
+	{
+		File input = OpenFile(gActivePath, "rb");
+		int last;
+		Check(input != null && FileSize(gActivePath) == 425 && input.Seek(-1, SEEK_END)
+			&& input.ReadInt8(last) && last != 123, "original bytes ready for POST");
+		delete input;
+	}
+	OnJobComplete(request, false, true, view_as<EHTTPStatusCode>(status), upload);
+}
+
+bool SimulateSize(Handle request, int &size)
+{
+	size = 17;
+	return request != null;
+}
+
+bool SimulateData(Handle request, char[] body, int size)
+{
+	strcopy(body, size + 1, "{\"eligible\":true}");
+	return request != null;
+}
+#endif
+
 int gAssertions;
 void Check(bool condition, const char[] label)
 {
@@ -14,66 +76,33 @@ void Check(bool condition, const char[] label)
 	if (!condition) SetFailState("jump-replays-test: %s", label);
 }
 
-void ExpectState(const char[] expected)
-{
-	DBResultSet rows = SQL_Query(gDB, "SELECT state FROM jobs WHERE id=1");
-	Check(rows != null && rows.FetchRow(), "job exists");
-	char state[32]; rows.FetchString(0, state, sizeof(state)); delete rows;
-	Check(StrEqual(state, expected), expected);
-}
+
+char original[PLATFORM_MAX_PATH], legacy[PLATFORM_MAX_PATH];
+int deadline;
+Handle worker;
+char snapshotPath[PLATFORM_MAX_PATH];
+#define TEST_ID "018f0000-0000-7000-8000-000000000001"
 
 public void OnPluginStart()
 {
-	char error[256]; gDB = SQLite_UseDatabase("gokz-top-replays-tests", error, sizeof(error));
-	Check(gDB != null, "test database");
-	QueueSQL("DROP TABLE IF EXISTS jobs");
-	QueueSQL("CREATE TABLE jobs(id INTEGER PRIMARY KEY,environment TEXT,signature TEXT,state TEXT DEFAULT 'pending',attempts INTEGER DEFAULT 0,next INTEGER DEFAULT 0,status INTEGER DEFAULT 0)");
-	QueueSQL("INSERT INTO jobs(id) VALUES(1)");
-	BuildPath(Path_SM, gSpool, sizeof(gSpool), "data/gokz-top-replays-tests");
-	CreateDirectory(gSpool, 448);
-	gActiveID = 1; gAttempts = 1;
-	FinishJob(500); ExpectState("pending");
-	DBResultSet rows = SQL_Query(gDB, "SELECT next FROM jobs WHERE id=1");
-	Check(rows != null && rows.FetchRow() && rows.FetchInt(0) >= GetTime() + 4, "first retry delay"); delete rows;
-	gAttempts = 8; FinishJob(429); ExpectState("exhausted");
-	FinishJob(401); ExpectState("auth");
-	FinishJob(403); ExpectState("auth");
-	FinishJob(409); ExpectState("rejected");
-	FinishJob(422); ExpectState("rejected");
-	FinishJob(201); ExpectState("done");
+	BuildPath(Path_SM, gSpool, sizeof(gSpool), "%s", RP_DIRECTORY_JUMPS);
+	BuildPath(Path_SM, original, sizeof(original), "%s/%s.replay", RP_DIRECTORY_JUMPS, TEST_ID);
+	FormatJumpReplayPath(legacy, sizeof(legacy), 12345, 0, 260, 0, 0);
+	Check(FileExists(legacy) && FileExists(original), "run fixture generator first");
+	QueueInit();
+	Check(RefreshEnvironment(), "fixture config");
+	CheckClaims();
+	Check(!QueueSavedJump("../invalid", original) && !QueueSavedJump(TEST_ID, legacy), "reject unexpected source paths");
+	Check(!CaptureLegacyPB(legacy, 12345, 0, 0, 281.803, 260, GetTime()), "reject stale replay");
 	char steam[32];
 	AccountToSteam64(12345, steam, sizeof(steam)); Check(StrEqual(steam, "76561197960278073"), "small account");
 	AccountToSteam64(1102660270, steam, sizeof(steam)); Check(StrEqual(steam, "76561199062925998"), "large account");
 	AccountToSteam64(2147483647, steam, sizeof(steam)); Check(StrEqual(steam, "76561200107749375"), "maximum signed account");
 	JumpReplayUploadHeader header;
 	char path[PLATFORM_MAX_PATH];
-	BuildPath(Path_SM, path, sizeof(path), "%s/totally-arbitrary.replay", RP_DIRECTORY_JUMPS);
-	Check(ReadJumpReplayUploadHeader(path, header), "arbitrary filename header without player");
-	Check(StrEqual(header.steamID64, "76561197960278073"), "identity from header");
-	Check(StrEqual(header.mode, "KZT") && StrEqual(header.jumpType, "LJ"), "mode and type");
-	Check(FloatAbs(header.distance - 281.8030) < 0.0001, "distance");
-	Check(!IsReplayLink(path), "ordinary file");
-	Check(SafeReplaySource(path), "safe source path");
-	char revision[192], after[192], copy[PLATFORM_MAX_PATH];
-	Check(GOKZTop_ReplayRevision(path, revision, sizeof(revision)), "subsecond revision");
-	Format(copy, sizeof(copy), "%s/test-snapshot.replay", gSpool); DeleteFile(copy);
-	int checksum;
-	Check(GOKZTop_SnapshotReplay(path, copy, checksum), "immutable snapshot");
-	Check(FileSize(path) == FileSize(copy), "snapshot size");
-	Check(!GOKZTop_SnapshotReplay(path, copy, checksum), "never overwrite snapshot");
-	File fixture = OpenFile(path, "r+b");
-	fixture.Seek(-1, SEEK_END); fixture.WriteInt8(123); delete fixture;
-	Check(GOKZTop_ReplayRevision(path, after, sizeof(after)) && !StrEqual(after, revision), "same-size overwrite changes revision");
-	File snapshot = OpenFile(copy, "rb"); int last;
-	snapshot.Seek(-1, SEEK_END); snapshot.ReadInt8(last); delete snapshot;
-	Check(last != 123, "snapshot unaffected by overwrite"); DeleteFile(copy);
-
-	BuildPath(Path_SM, path, sizeof(path), "%s/compat-link.replay", RP_DIRECTORY_JUMPS);
-	Check(IsReplayLink(path), "symlink");
-	Check(!SafeReplaySource(path), "symlink excluded from discovery");
-	Check(!GOKZTop_SnapshotReplay(path, copy, checksum), "symlink cannot be copied");
-	Check(!SafeReplaySource("addons/sourcemod/data/gokz-replays/_jumps/../outside.replay"), "parent traversal rejected");
-
+	Check(ReadJumpReplayUploadHeader(original, header), "UUID header");
+	Check(header.account == 12345 && header.modeIndex == 2 && header.block == 260, "identity and block");
+	Check(!CaptureLegacyPB(legacy, 12345, 0, 0, 280.0, 260, 0), "reject wrong distance");
 	BuildPath(Path_SM, path, sizeof(path), "%s/unsupported.replay", RP_DIRECTORY_JUMPS);
 	Check(!ReadJumpReplayUploadHeader(path, header), "reject non-normal style");
 	strcopy(gActiveEnvironment, sizeof(gActiveEnvironment), "https://example.test/api/v1");
@@ -86,9 +115,9 @@ public void OnPluginStart()
 	Check(body != null && body.GetKeyType("eligible") != Type_Bool, "reject non-boolean eligibility");
 	body.Cleanup(); delete body;
 	char rounded[32];
-	Check(GOKZTop_FormatJumpDistance(278.53125, rounded, sizeof(rounded)) && StrEqual(rounded, "278.5313"), "backend half-up distance rounding");
+	Check(FormatJumpDistance(278.53125, rounded, sizeof(rounded)) && StrEqual(rounded, "278.5313"), "backend half-up distance rounding");
 	OnServerEnterHibernation();
-	Check(gHibernating && !gOwnWorker && !gBusy, "hibernation releases worker");
+	Check(gHibernating && !gBusy, "hibernation suspends polling");
 	OnServerExitHibernation();
 	Check(!gHibernating, "wake permits takeover");
 	UpdateWorkerSleep(true, 0);
@@ -115,10 +144,104 @@ public void OnPluginStart()
 	landing.strafes = 2;
 	Check(BuildReport(result, sizeof(result), 12345, landing, 2, 260, 281.803, 80.0, 270.0, 350.0, 1797110544)
 		&& StrContains(result, "strafe_stats") == -1 && StrContains(result, "\"block\":260") != -1, "omit partial breakdown");
+
+	Check(FormatJumpDistance(0.03125, rounded, sizeof(rounded)) && StrEqual(rounded, "0.0313"), "small tie");
+	Check(FormatJumpDistance(281.803, rounded, sizeof(rounded)) && StrEqual(rounded, "281.8030"), "jump rounding");
+	TestSaved(0, TEST_ID, original);
+	TestSaved(0, TEST_ID, original);
+	ScheduleLegacyPB(12345, 0, 0, 281.803, 260);
+	// The first probe sees stale data. Publish this PB before the second.
+	CreateTimer(3.0, PublishLegacy);
+	worker = CreateTimer(0.25, TimerWorker, _, TIMER_REPEAT);
+	deadline = GetTime() + 40;
+	CreateTimer(0.25, VerifyUploads, _, TIMER_REPEAT);
+}
+
+public Action PublishLegacy(Handle timer)
+{
+	File file = OpenFile(legacy, "r+b");
+	Check(file != null && file.Seek(33, SEEK_SET) && file.WriteInt32(GetTime()), "publish stock PB");
+	delete file;
+	return Plugin_Stop;
+}
+
+// Exercise a report without a replay, two contenders, interrupted upload,
+// retry state changes and a stale completion against the real filesystem.
+void CheckClaims()
+{
+	char id[UUID_STRING_LENGTH], pending[96], path[PLATFORM_MAX_PATH], old[PLATFORM_MAX_PATH];
+	UUID_GenerateV7(id, sizeof(id));
+	Check(PublishJob(id, Queue_Report, "{\"distance\":281.8030}"), "publish PB report");
+	FormatEx(pending, sizeof(pending), "%s.0.0.pending", id);
+	strcopy(gEnvironment, sizeof(gEnvironment), "https://other.invalid");
+	Check(!TryClaim(pending), "isolate API environments");
+	RefreshEnvironment();
+	Check(LockJob(id, path, sizeof(path)), "first worker acquires directory lock");
+	Check(!TryClaim(pending), "second worker blocked while source still exists");
+	Check(RemoveDir(path), "release directory lock");
+	Check(TryClaim(pending) && gReporting && StrEqual(gReportBody, "{\"distance\":281.8030}"), "read report after publish");
+	Check(!TryClaim(pending), "second instance cannot claim missing source");
+	strcopy(old, sizeof(old), gClaim);
+	JobPath(path, sizeof(path), id, 1, 1, "claimed");
+	Check(RenameFile(path, gClaim), "expire claim");
+	FormatEx(pending, sizeof(pending), "%s.1.1.claimed", id);
+	Check(TryClaim(pending) && gAttempts == 2, "recover expired claim");
+	Check(!DeleteFile(old) && FileExists(gClaim), "stale worker cannot retire new claim");
+	FinishJob(401);
+	FormatEx(pending, sizeof(pending), "%s.2.0.auth", id);
+	Check(!TryClaim(pending), "authentication pause");
+	gRetryPaused = true;
+	Check(TryClaim(pending) && gAttempts == 1, "resume paused job");
+	gRetryPaused = false;
+	FinishJob(403);
+	JobPath(path, sizeof(path), id, 1, 0, "auth");
+	JobPath(old, sizeof(old), id, 7, 0, "pending");
+	Check(RenameFile(old, path), "seed last retry");
+	FormatEx(pending, sizeof(pending), "%s.7.0.pending", id);
+	Check(TryClaim(pending) && gAttempts == 8, "last retry");
+	FinishJob(429);
+	FormatEx(pending, sizeof(pending), "%s.8.0.exhausted", id);
+	Check(!TryClaim(pending), "exhaustion pause");
+	gRetryPaused = true;
+	Check(TryClaim(pending), "manual retry after exhaustion");
+	gRetryPaused = false;
+	FinishJob(409);
+	Check(!FileExists(gClaim) && gRejected == 1, "terminal conflict removed");
+}
+
+public Action VerifyUploads(Handle timer)
+{
+	if (!snapshotPath[0] && gOwnsCopy && gActivePath[0])
+	{
+		strcopy(snapshotPath, sizeof(snapshotPath), gActivePath);
+		File file = OpenFile(legacy, "r+b");
+		Check(file != null && file.Seek(-1, SEEK_END) && file.WriteInt8(123), "simulate later PB overwrite");
+		delete file;
+	}
+	if (gCompleted != 2 || gBusy || !snapshotPath[0])
+	{
+		if (GetTime() >= deadline) SetFailState("jump-replays-test: upload timeout");
+		return Plugin_Continue;
+	}
+	delete worker;
+	Check(FileExists(original) && FileExists(legacy), "original files preserved");
+	Check(!FileExists(snapshotPath), "completed snapshot removed");
+#if !defined JUMP_TEST_HTTP
+	Check(requests == 5, "two eligibility checks, one retry, two uploads");
+#endif
+	DirectoryListing listing = OpenDirectory(gQueueDir);
+	char name[128];
+	FileType type;
+	while (listing.GetNext(name, sizeof(name), type))
+	{
+		Check(type != FileType_File, "no completed or duplicate job files");
+	}
+	delete listing;
 	LogMessage("[jump-replays-test] PASS assertions=%d", gAssertions);
+	return Plugin_Stop;
 }
 
 public void OnPluginEnd()
 {
-	delete gDB;
+	UploaderEnd();
 }

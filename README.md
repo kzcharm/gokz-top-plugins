@@ -18,19 +18,51 @@ SourceMod plugins for integrating a GOKZ server with [GOKZ.TOP](https://gokz.top
 
 ## Jump replay uploads
 
-Instances sharing a SourceMod directory share one replay queue. Run
-`sm_topreplays_status` on each instance to find the active uploader
-(`configured=1 worker=1`). Other instances normally report `worker=0`.
-Starting with 0.2.3, the worker rechecks `sv_hibernate_when_empty` and
-the client count on each timer tick, so it can resume after late server
-configuration or a player join even if it missed the wake event.
+Version 0.5.0 queues new jump replays and PB reports in files. It requires
+SteamWorks and uses neither a custom filesystem extension nor SQLite for
+uploads. The separate run-record uploader is unchanged.
 
-Keep the SQLite queue and replay directory intact during upgrades. The
-worker scans for missed files dating back to its first activation and
-checks each jump against the API's retention rules before uploading.
+- On AXEKZ, update `gokz-replays.smx` with the uploader. The recorder signals
+  `GOKZ_RP_OnJumpReplaySaved` after closing a UUID file. Keep that file in
+  place until its upload completes. The uploader never deletes it.
+- On official GOKZ, keep the stock recorder. The uploader checks the expected
+  normal-style PB file up to three times after the database notification.
+  It saves a private copy for retries because the next PB can replace the file.
+  A file that is missing or overwritten before capture can be missed.
+- Saves made while the uploader is unavailable are not backfilled.
+
+Each outstanding job has a small file under `data/gokz-top-replays/queue/`.
+Workers check up to eight directory entries per tick of the half-second
+upload timer. An idle instance checks for shared work every 30 seconds.
+New saves wake the local worker. Workers never scan the replay archive.
+Shared instances must share the queue and replay paths on a local filesystem
+with exclusive directory creation and atomic renames. A lock directory protects each job
+while it changes state. Workers can clear abandoned locks after 60 seconds.
+The worker that claims a job owns it until completion or expiry. A crash
+after the API accepts an upload can cause a retry. Terminal jobs are removed.
+
+Use `sm_topreplays_status` to check the source (`save` or `PB`), configuration,
+worker activity and accepted/rejected totals since this instance loaded.
 `sm_topreplays_retry` retries exhausted and authentication failures only.
 
-Version 0.3.0 also queues normal-style PB measurements from the GOKZ local
+### Upgrading from a SQLite queue
+
+Stop all uploaders sharing the directory before upgrading. To preserve
+unfinished uploads, run this once as the server user from this repository
+before starting the new version. Skip it on fresh installs and empty queues.
+
+```sh
+python3 scripts/migrate-jump-queue.py /path/to/addons/sourcemod/data
+```
+
+The offline converter leaves the database and old snapshots intact. If it
+reports missing files, restore them and rerun before starting any worker.
+The plugin does not read the old database. Retire `gokz_top_replay_fs.ext.so`
+during a planned shutdown once no instance needs it.
+
+### Jump reports
+
+The uploader also queues normal-style PB measurements from the GOKZ local
 database callback independently of replay files. Install the backend with
 `POST /v1/jumpstats/report` first. The uploader matches callbacks to the
 last eight landings per player within 60 seconds. Unmatched callbacks leave

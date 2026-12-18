@@ -98,23 +98,6 @@ jobs:
           mkdir -p addons/sourcemod/plugins
           mv sm/addons/sourcemod/scripting/*.smx addons/sourcemod/plugins/
 
-      - name: checkout filesystem helper SDK
-        uses: actions/checkout@v4
-        with:
-          repository: alliedmodders/sourcemod
-          ref: 1.12-dev
-          submodules: recursive
-          path: .sdk/sourcemod
-
-      - name: build replay filesystem helper
-        run: |
-          sudo apt-get install -y g++-multilib
-          mkdir -p addons/sourcemod/extensions
-          SOURCEMOD_SDK="$PWD/.sdk/sourcemod" \
-          SOURCEPAWN_SDK="$PWD/.sdk/sourcemod/sourcepawn" \
-          AMTL_SDK="$PWD/.sdk/sourcemod/public/amtl" \
-            bash extensions/replay-filesystem/build.sh addons/sourcemod/extensions/gokz_top_replay_fs.ext.so
-
       - name: package
         shell: bash
         run: |
@@ -145,7 +128,7 @@ jobs:
             dist/full/"${full_name}"/ dist/upgrade/"${upgrade_name}"/
 
           for package in dist/full/"${full_name}" dist/upgrade/"${upgrade_name}"; do
-            test -s "${package}/addons/sourcemod/extensions/gokz_top_replay_fs.ext.so"
+            test ! -e "${package}/addons/sourcemod/extensions/gokz_top_replay_fs.ext.so"
             test -s "${package}/addons/sourcemod/plugins/gokz-top-replays.smx"
           done
 
@@ -154,8 +137,10 @@ jobs:
           cd ../upgrade
           zip -r "../${upgrade_name}.zip" "${upgrade_name}"
 
-      - name: verify safe extension deployment
-        run: python3 tests/test_deploy_upgrade.py
+      - name: verify plugin upgrade and jump queue
+        run: |
+          python3 tests/test_deploy_upgrade.py
+          python3 tests/test_jump_queue.py
 
       - name: upload-full
         uses: actions/upload-artifact@v4

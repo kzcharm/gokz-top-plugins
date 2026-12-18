@@ -202,6 +202,9 @@ enum struct ReplayTickData
  */
 forward Action GOKZ_RP_OnReplaySaved(int client, int replayType, const char[] map, int course, int timeType, float time, const char[] filePath, bool tempReplay);
 
+/** AXEKZ only. The UUID replay is closed and ready to read. */
+forward void GOKZ_RP_OnJumpReplaySaved(int client, const char[] jumpID, const char[] filePath);
+
 /**
  * Called when a currently being recorded replay is discarded from
  * memory and recording has been stopped (without writing it to disk).

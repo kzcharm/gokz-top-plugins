@@ -5,48 +5,40 @@ bool JobURL(const char[] path, char[] url, int length)
 	return Format(url, length, "%s%s", gActiveEnvironment, suffix) < length - 1;
 }
 
-void HTTPNext()
+void SendClaimedJob()
 {
-	char env[1024], query[1400]; gDB.Escape(gEnvironment, env, sizeof(env));
-	gReporting = false;
-	Format(query, sizeof(query), "SELECT id,attempts,body FROM reports WHERE environment='%s' AND state='pending' AND next<=%d ORDER BY id LIMIT 1", env, GetTime());
-	DBResultSet report = SQL_Query(gDB, query);
-	if (report != null && report.FetchRow())
+	if (gReporting)
 	{
-		gActiveID = report.FetchInt(0); gAttempts = report.FetchInt(1) + 1;
-		report.FetchString(2, gReportBody, sizeof(gReportBody));
-		delete report;
-		Format(query, sizeof(query), "UPDATE reports SET attempts=%d WHERE id=%d", gAttempts, gActiveID);
-		if (!QueueSQL(query)) return;
-		strcopy(gActiveEnvironment, sizeof(gActiveEnvironment), gEnvironment);
-		gReporting = true;
-		gBusy = true;
 		SendJobRequest(true, "/v1/jumpstats/report");
 		return;
 	}
-	delete report;
-	Format(query, sizeof(query), "SELECT id,attempts FROM jobs WHERE environment='%s' AND state='pending' AND next<=%d ORDER BY id LIMIT 1", env, GetTime());
-	DBResultSet rows = SQL_Query(gDB, query);
-	if (rows == null || !rows.FetchRow()) { delete rows; return; }
-	gActiveID = rows.FetchInt(0); gAttempts = rows.FetchInt(1) + 1; delete rows;
-	strcopy(gActiveEnvironment, sizeof(gActiveEnvironment), gEnvironment);
-	char path[PLATFORM_MAX_PATH]; JobPath(gActiveID, path, sizeof(path));
 	JumpReplayUploadHeader header;
-	if (!ReadJumpReplayUploadHeader(path, header)) { SetJobState(gActiveID, FileExists(path) ? "rejected" : "spooling"); return; }
-	Format(query, sizeof(query), "UPDATE jobs SET attempts=%d WHERE id=%d", gAttempts, gActiveID);
-	if (!QueueSQL(query)) return;
+	if (!gActivePath[0] || !ReadJumpReplayUploadHeader(gActivePath, header))
+	{
+		FinishJob(422);
+		return;
+	}
 	char endpoint[512];
 	Format(endpoint, sizeof(endpoint), "/v1/jumpstats/replay-eligibility?player_steamid64=%s&mode=%s&type=%s&distance=%s&jumped_at_unix=%d", header.steamID64, header.mode, header.jumpType, header.distanceText, header.timestamp);
-	gBusy = true;
 	SendJobRequest(false, endpoint);
 }
 
 void SendJobRequest(bool upload, const char[] endpoint)
 {
+	if (!FileExists(gClaim))
+	{
+		gBusy = false;
+		return;
+	}
 	// Never redirect a queued replay or old response to a newly configured API.
 	char current[512], key[256]; GOKZTop_GetHTTPConfig(current, sizeof(current), key, sizeof(key));
+	TrimString(current);
 	int n = strlen(current); if (n && current[n-1] == '/') current[n-1] = '\0';
-	if (!StrEqual(current, gActiveEnvironment)) { gBusy = false; return; }
+	if (!key[0] || !StrEqual(current, gActiveEnvironment))
+	{
+		ReleaseClaim("pending", GetTime() + 5);
+		return;
+	}
 	char url[1024];
 	if (!JobURL(endpoint, url, sizeof(url))) { FinishJob(422); return; }
 	Handle request = SteamWorks_CreateHTTPRequest(upload ? k_EHTTPMethodPOST : k_EHTTPMethodGET, url);
@@ -66,8 +58,7 @@ void SendJobRequest(bool upload, const char[] endpoint)
 	}
 	else if (upload)
 	{
-		char path[PLATFORM_MAX_PATH]; JobPath(gActiveID, path, sizeof(path));
-		if (!SteamWorks_SetHTTPRequestRawPostBodyFromFile(request, "application/octet-stream", path))
+		if (!SteamWorks_SetHTTPRequestRawPostBodyFromFile(request, "application/octet-stream", gActivePath))
 		{
 			CloseJobRequest(request); FinishJob(0); return;
 		}
@@ -100,21 +91,15 @@ public void OnJobComplete(Handle request, bool failure, bool requestSuccessful, 
 
 void FinishJob(int status)
 {
-	if (status == 401 || status == 403) SetJobState(gActiveID, "auth", 0, status);
+	LogMessage("[gokz-top-replays] %s=%s attempt=%d status=%d", gReporting ? "report" : "job", gActiveID, gAttempts, status);
+	if (status == 401 || status == 403) ReleaseClaim("auth", 0);
 	else if (status == 0 || status == 429 || status >= 500)
 	{
 		int delay = gAttempts == 1 ? 5 : gAttempts == 2 ? 15 : gAttempts == 3 ? 60 : 300;
-		SetJobState(gActiveID, gAttempts >= 8 ? "exhausted" : "pending", GetTime() + delay, status);
+		if (gAttempts >= 8) ReleaseClaim("exhausted", 0);
+		else ReleaseClaim("pending", GetTime() + delay);
 	}
-	else
-	{
-		if (SetJobState(gActiveID, status == 201 ? "done" : "rejected", 0, status) && !gReporting)
-		{
-			char path[PLATFORM_MAX_PATH]; JobPath(gActiveID, path, sizeof(path)); DeleteFile(path);
-		}
-	}
-	LogMessage("[gokz-top-replays] %s=%d attempt=%d status=%d", gReporting ? "report" : "job", gActiveID, gAttempts, status);
-	gBusy = false;
+	else CompleteClaim(status == 201);
 }
 
 void CloseJobRequest(Handle request)

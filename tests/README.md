@@ -28,19 +28,11 @@ Checks cover exact-fit session UUIDs, short/empty/escaped strings, oversized and
 malformed values, active-ban kicks, the API kick message, session cleanup, stale
 responses, unbanned players, explicit no-kick responses, and disconnected clients.
 
-## Safe extension deployment
+## Plugin deployment
 
-On Linux with Python 3, GCC, and rsync, run:
-
-```bash
-python3 tests/test_deploy_upgrade.py
-```
-
-This loads a disposable shared library in a separate process, installs a changed
-binary using the real upgrade script, and checks that the existing process can
-still call its old library while a fresh process loads the new one. It also checks
-that configuration and unrelated files survive, and that a missing extension
-rejects the package before copying. It never loads a game server or makes HTTP requests.
+Run `python3 tests/test_deploy_upgrade.py` on Linux with rsync. It verifies
+that an extension-free upgrade preserves a previously installed library and
+configuration, and that a missing uploader prevents installation.
 
 ## Web bridge avatar identities
 
@@ -87,33 +79,26 @@ disconnect/map cancellation, and API environment changes.
 
 ## Jump replay uploader
 
-On a dedicated Linux csgotest server, generate fixtures with
-`python3 tests/jump_replay_fixtures.py /path/to/addons/sourcemod/data/gokz-replays/_jumps`.
-Add `--load-count 150000` for the directory-scan workload. Fixtures use synthetic
-account 12345 and never copy production player data.
+Run `python3 tests/test_jump_queue.py` to test offline migration, recovery
+after a missing snapshot and two workers competing for the same file.
 
-Build/install `gokz_top_replay_fs.ext.so` using the SDK's pinned submodules as
-described in the main README. Compile `tests/jump_replays.sp` with the same include
-paths as the uploader, then load the probe. It exercises the production modules
-without starting a worker or making HTTP requests. Expect
-`[jump-replays-test] PASS assertions=50`. The probe creates its own
-`data/sqlite/gokz-top-replays-tests.sq3` and snapshot directory, and overwrites one
-byte of the synthetic fixture to check that an existing snapshot stays unchanged.
-Regenerate fixtures before repeating the probe.
+On a dedicated development server, run
+`python tests/jump_replay_fixtures.py /path/to/addons/sourcemod/data`.
+Compile `tests/jump_replays.sp` with the uploader's includes and load it once.
+Look for `[jump-replays-test] PASS` in the SourceMod log. Unload the probe and
+remove its binary. Regenerate the fixtures before repeating the test.
 
-Checks cover header identity with no connected player, large Steam account IDs,
-normal-style filtering, arbitrary filenames, URL version suffixes, symlinks,
-parent traversal, snapshot exclusivity, same-size overwrites, immutable copies,
-retry delays/exhaustion, authentication pauses, and terminal outcomes.
+The probe uses a private `gokz-top-replays-tests` directory. It submits
+duplicate UUID events, simulates a late stock PB save and overwrite, checks
+snapshot cleanup and exercises report persistence, claim expiry, stale
+completion and retry states. It prepares real SteamWorks requests with
+dummy credentials and simulates HTTP responses by default. To exercise the
+network on hosts that allow SteamWorks loopback requests, append `--http`
+to the fixture command and compile with `JUMP_TEST_HTTP=1`. The receiver on
+127.0.0.1:18094 verifies both replay bodies and returns a single 503 before
+accepting the uploads. No production endpoint or player is used.
 
-For integration checks, load the actual uploader against staging with these
-fixtures; check both legacy and arbitrary filenames reach `done` with status 201.
-Repeat a scan and reload the plugin to check that completed jobs are not repeated.
-A localhost mock can return HTTP 429/503 before 201 to exercise the real callbacks;
-restore the staging URL afterward. Quote URLs in console commands so `//` is not
-interpreted as a configuration comment. Use `sm_topreplays_status` to inspect
-scan timing and private SQLite to inspect environment-bound jobs. Unload/remove
-the probe and generated fixtures when finished; do not run it on production.
+## Record precision
 
 `record_precision.sp` tests the records plugin against GlobalAPI float serialization,
 including the 268.601989 ->268.601 boundary, and verifies that `record_id` wakes a

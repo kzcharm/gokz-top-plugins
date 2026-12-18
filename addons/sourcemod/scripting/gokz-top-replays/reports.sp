@@ -31,7 +31,7 @@ bool BuildReport(char[] body, int length, int account, Jump jump, int mode, int 
 {
 	char steam[32], modeName[8], typeName[8], units[32], blockValue[12];
 	if (account <= 0 || !GetModeName(mode, modeName, sizeof(modeName)) || !GetJumpTypeName(jump.type, typeName, sizeof(typeName))
-		|| !GOKZTop_FormatJumpDistance(distance, units, sizeof(units)) || jump.strafes < 1 || jump.duration < 1) return false;
+		|| !FormatJumpDistance(distance, units, sizeof(units)) || jump.strafes < 1 || jump.duration < 1) return false;
 	AccountToSteam64(account, steam, sizeof(steam));
 	if (block > 0) IntToString(block, blockValue, sizeof(blockValue));
 	else strcopy(blockValue, sizeof(blockValue), "null");
@@ -64,7 +64,12 @@ bool BuildReport(char[] body, int length, int account, Jump jump, int mode, int 
 
 public void GOKZ_DB_OnJumpstatPB(int client, int jumpType, int mode, float distance, int block, int strafes, float sync, float pre, float maximum, int airtime)
 {
-	if (!IsValidUploadClient(client) || gDB == null) return;
+	if (!IsValidUploadClient(client)) return;
+	if (!LibraryExists("gokz-replays-jump-saved") && LibraryExists("gokz-replays")
+		&& mode >= 0 && mode < MODE_COUNT && IsRetainableJumpType(jumpType) && RefreshEnvironment())
+	{
+		ScheduleLegacyPB(GetSteamAccountID(client), jumpType, mode, distance, block);
+	}
 	for (int k = 1; k <= REPORT_HISTORY; k++)
 	{
 		int i = (gNextLanding[client] + REPORT_HISTORY - k) % REPORT_HISTORY;
@@ -76,22 +81,12 @@ public void GOKZ_DB_OnJumpstatPB(int client, int jumpType, int mode, float dista
 			|| FloatAbs(jump.distance - distance) > 0.0001 || FloatAbs(jump.preSpeed - pre) > 0.006
 			|| FloatAbs(jump.maxSpeed - maximum) > 0.006 || FloatAbs(jump.sync - sync) > 0.006
 			|| RoundToNearest(jump.duration * GetTickInterval() * 10000.0) != airtime) continue;
-		static char body[REPORT_SIZE], query[REPORT_SIZE + 1400];
+		static char body[REPORT_SIZE];
 		if (!BuildReport(body, sizeof(body), GetSteamAccountID(client), jump, mode, block, distance, sync, pre, maximum, GetTime())) return;
-		char current[512], key[256], env[1024];
-		GOKZTop_GetHTTPConfig(current, sizeof(current), key, sizeof(key));
-		TrimString(current);
-		int n = strlen(current);
-		if (n && current[n-1] == '/') current[n-1] = '\0';
-		if (!current[0] || !key[0] || !gDB.Escape(current, env, sizeof(env))) return;
-		// Body contains only numbers, fixed enum names and JSON syntax.
-		FormatEx(query, sizeof(query), "INSERT INTO reports(environment,body) VALUES('%s','%s')", env, body);
-		gDB.Query(OnReportQueued, query);
+		if (!RefreshEnvironment()) return;
+		char id[UUID_STRING_LENGTH];
+		UUID_GenerateV7(id, sizeof(id));
+		PublishJob(id, Queue_Report, body);
 		return;
 	}
-}
-
-public void OnReportQueued(Database db, DBResultSet results, const char[] error, any data)
-{
-	if (results == null) LogError("[gokz-top-replays] Cannot queue jump report: %s", error);
 }

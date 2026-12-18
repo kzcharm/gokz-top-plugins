@@ -58,10 +58,12 @@ bool ReadJumpReplayUploadHeader(const char[] replayPath, JumpReplayUploadHeader 
 		}
 	}
 
-	int jumpTypeIndex;
+	int jumpTypeIndex, block;
 	int distanceRaw;
 	if (!file.ReadInt8(jumpTypeIndex)
 		|| !file.ReadInt32(distanceRaw)
+		|| !file.ReadInt32(block)
+		|| file.Position + 17 >= FileSize(replayPath)
 		|| !GetJumpTypeName(jumpTypeIndex, header.jumpType, sizeof(JumpReplayUploadHeader::jumpType)))
 	{
 		delete file;
@@ -77,10 +79,38 @@ bool ReadJumpReplayUploadHeader(const char[] replayPath, JumpReplayUploadHeader 
 	AccountToSteam64(account, header.steamID64, sizeof(JumpReplayUploadHeader::steamID64));
 
 	header.timestamp = timestamp;
+	header.account = account;
+	header.modeIndex = modeIndex;
+	header.typeIndex = jumpTypeIndex;
+	header.block = block;
 	header.distance = view_as<float>(distanceRaw);
-	if (!GOKZTop_FormatJumpDistance(header.distance, header.distanceText, sizeof(JumpReplayUploadHeader::distanceText))) { delete file; return false; }
 	delete file;
-	return true;
+	return FormatJumpDistance(header.distance, header.distanceText, sizeof(JumpReplayUploadHeader::distanceText));
+}
+
+// Exact half-up rounding of a positive float32. Multiplying the whole float
+// by 10000 first can round a value just below a tie up to the tie itself.
+bool FormatJumpDistance(float distance, char[] text, int length)
+{
+	if (!(distance > 0.0 && distance < 100000.0)) return false;
+	int bits = view_as<int>(distance);
+	int exponent = (bits >>> 23) - 127;
+	int mantissa = (bits & 0x7fffff) | 0x800000;
+	// distance * 10000 = mantissa * 625 / 2^(19-exponent).
+	// Split the product at bit 12 to fit signed 32-bit cells.
+	int low = (mantissa & 4095) * 625;
+	int high = (mantissa >>> 12) * 625 + (low >>> 12);
+	int shift = 19 - exponent;
+	int units;
+	if (shift > 12)
+	{
+		if (shift <= 35) units = ((high >>> (shift - 13)) + 1) >>> 1;
+	}
+	else
+	{
+		units = (high << (12 - shift)) + (((low & 4095) + (1 << (shift - 1))) >>> shift);
+	}
+	return FormatEx(text, length, "%d.%04d", units / 10000, units % 10000) < length - 1;
 }
 
 bool SkipReplayString(File file)
@@ -137,14 +167,14 @@ bool IsRetainableJumpType(int jumpType)
 	return GetJumpTypeName(jumpType, buffer, sizeof(buffer));
 }
 
-void FormatJumpReplayPath(char[] buffer, int maxLength, int client, int jumpType, int block, int mode, int style)
+void FormatJumpReplayPath(char[] buffer, int maxLength, int account, int jumpType, int block, int mode, int style)
 {
 	if (block > 0)
 	{
 		BuildPath(Path_SM, buffer, maxLength,
 			"%s/%d/%s/%d_%d_%s_%s.%s",
 			RP_DIRECTORY_JUMPS,
-			GetSteamAccountID(client),
+			account,
 			RP_DIRECTORY_BLOCKJUMPS,
 			jumpType,
 			block,
@@ -157,7 +187,7 @@ void FormatJumpReplayPath(char[] buffer, int maxLength, int client, int jumpType
 	BuildPath(Path_SM, buffer, maxLength,
 		"%s/%d/%d_%s_%s.%s",
 		RP_DIRECTORY_JUMPS,
-		GetSteamAccountID(client),
+		account,
 		jumpType,
 		gC_ModeNamesShort[mode],
 		gC_StyleNamesShort[style],

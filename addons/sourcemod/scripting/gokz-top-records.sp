@@ -23,12 +23,13 @@ public Plugin myinfo =
 	name = "GOKZ Top Records",
 	author = "KZCharm",
 	description = "Durable direct records and replay uploads to gokz.top",
-	version = "1.2.3",
+	version = "1.2.4",
 	url = "https://gokz.top"
 };
 
 Database gDB;
 GlobalForward gH_OnRecordAccepted;
+GlobalForward gH_OnRecordCheck;
 ConVar gCV_Server, gCV_ReplayTimeout;
 bool gFreshMap, gLateMap, gBusy, gRun[MAXPLAYERS + 1], gValid[MAXPLAYERS + 1];
 int gMode[MAXPLAYERS + 1], gVersion[MAXPLAYERS + 1];
@@ -50,6 +51,7 @@ char gModeNames[][] = {"VNL", "SKZ", "KZT", "NKZ"};
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int errMax)
 {
 	CreateNative("GOKZTop_GetRecordsStatus", Native_GetRecordsStatus);
+	CreateNative("GOKZTop_CheckRecordStart", Native_CheckRecordStart);
 	MarkNativeAsOptional("GOKZ_DB_GetRunGUID");
 	gFreshMap = !late;
 	gLateMap = late;
@@ -58,6 +60,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int errMax)
 
 public void OnPluginStart()
 {
+	gH_OnRecordCheck = new GlobalForward("GOKZTop_OnRecordStartChecked", ET_Ignore, Param_Cell, Param_Cell, Param_Cell);
 	gH_OnRecordAccepted = new GlobalForward("GOKZTop_OnRecordAccepted", ET_Ignore, Param_String, Param_String, Param_String, Param_Cell, Param_Cell, Param_Float, Param_Cell, Param_String);
 	gCV_Server = CreateConVar("gokz_top_records_server_id", "", "Deprecated: previous server UUID, used only to drain legacy queued jobs. New runs use the authenticated server SteamID.");
 	CreateConVar("gokz_top_records_spool_gib", "10", "Deprecated: run replays upload directly from their original paths; no new spool copies are created.", _, true, 0.0);

@@ -35,8 +35,9 @@ public void GOKZ_OnTimerStart_Post(int client, int course)
 	}
 }
 
-JSON_Object Capture_Check(int client, int course)
+JSON_Object Capture_Check(int client, int course, bool newRun = false)
 {
+	bool active = !newRun && gRun[client];
 	char map[PLATFORM_MAX_PATH], bsp[PLATFORM_MAX_PATH], steam[32], server[37];
 	GetCurrentMap(map, sizeof(map));
 	Format(bsp, sizeof(bsp), "maps/%s.bsp", map);
@@ -45,7 +46,7 @@ JSON_Object Capture_Check(int client, int course)
 	int mode = GOKZ_GetCoreOption(client, Option_Mode);
 	if (mode < 0 || mode > 3) return null;
 	JSON_Object body = new JSON_Object();
-	body.SetString("server_id", gRun[client] ? gServer[client] : server);
+	body.SetString("server_id", active ? gServer[client] : server);
 	body.SetString("map_name", map);
 	body.SetInt("bsp_size", FileSize(bsp, true));
 	body.SetInt("stage", course);
@@ -59,9 +60,9 @@ JSON_Object Capture_Check(int client, int course)
 	integrity.SetBool("server_settings", ServerSettingsValid());
 	integrity.SetBool("client_settings", ClientSettingsValid(client));
 	integrity.SetBool("required_plugins", LibraryExists("gokz-anticheat") && LibraryExists("movementapi"));
-	integrity.SetBool("timer_valid", !gRun[client] || gValid[client]);
-	integrity.SetBool("mode_stable", !gRun[client] || (gMode[client] == mode && gVersion[client] == GOKZ_GetModeVersion(mode)));
-	integrity.SetBool("anticheat_clear", !gRun[client] || gValid[client]);
+	integrity.SetBool("timer_valid", !active || gValid[client]);
+	integrity.SetBool("mode_stable", !active || (gMode[client] == mode && gVersion[client] == GOKZ_GetModeVersion(mode)));
+	integrity.SetBool("anticheat_clear", !active || gValid[client]);
 	body.SetObject("integrity", integrity);
 	return body;
 }

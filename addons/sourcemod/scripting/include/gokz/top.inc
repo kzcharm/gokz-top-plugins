@@ -165,6 +165,10 @@ stock bool GOKZTop_GetServerSteamID(char[] buffer, int maxLength)
 /** Optional records-plugin heartbeat evidence; JSON buffer, false if unavailable. */
 native bool GOKZTop_GetRecordsStatus(char[] buffer, int maxLength);
 
+/** Returns a request ID, or zero if the run is ineligible or the check cannot start. */
+native int GOKZTop_CheckRecordStart(int client, int course);
+forward void GOKZTop_OnRecordStartChecked(int client, int requestId, bool eligible);
+
 /**
  * Called by gokz-top-records after a durably queued finish is accepted by the API.
  * The record and its PB metadata are committed before this notification. This may

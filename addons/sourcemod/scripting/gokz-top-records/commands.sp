@@ -92,24 +92,7 @@ public Action Command_Check(int client, int args)
 		if (!loaded[mode]) continue;
 		body.SetString("mode", gModeNames[mode]);
 		body.SetInt("mode_version", GOKZ_GetModeVersion(mode));
-		char payload[4096];
-		json_encode(body, payload, sizeof(payload));
-		Handle request = SteamWorks_CreateHTTPRequest(k_EHTTPMethodPOST, url);
-		DataPack context = new DataPack();
-		context.WriteCell(serial);
-		context.WriteCell(mode);
-		if (request != null)
-		{
-			SteamWorks_SetHTTPRequestHeaderValue(request, "X-Server-Group-Key", key);
-			SteamWorks_SetHTTPRequestRawPostBody(request, "application/json", payload, strlen(payload));
-			SteamWorks_SetHTTPRequestContextValue(request, context);
-			SteamWorks_SetHTTPCallbacks(request, OnCheckComplete);
-			SteamWorks_SetHTTPRequestAbsoluteTimeoutMS(request, 10000);
-			if (SteamWorks_SendHTTPRequest(request)) continue;
-		}
-		delete context;
-		delete request;
-		sCheckPending[client]--;
+		if (!SendRecordCheck(body, url, key, serial, mode, 0)) sCheckPending[client]--;
 	}
 	body.Cleanup();
 	delete body;
@@ -117,29 +100,89 @@ public Action Command_Check(int client, int args)
 	return Plugin_Handled;
 }
 
+public int Native_CheckRecordStart(Handle plugin, int numParams)
+{
+	int client = GetNativeCell(1);
+	if (client < 1 || client > MaxClients || !IsClientInGame(client) || IsFakeClient(client)
+		|| !gFreshMap || !ServerSettingsValid() || !ClientSettingsValid(client)
+		|| GOKZ_GetCoreOption(client, Option_Style) != 0) return 0;
+
+	char environment[512], key[256], url[768];
+	GOKZTop_GetHTTPConfig(environment, sizeof(environment), key, sizeof(key));
+	if (!environment[0] || !key[0]) return 0;
+	JSON_Object body = Capture_Check(client, GetNativeCell(2), true);
+	if (body == null) return 0;
+	Format(url, sizeof(url), "%s/v1/records/check", environment);
+	static int nextId;
+	int id = ++nextId;
+	bool sent = SendRecordCheck(body, url, key, GetClientSerial(client), GOKZ_GetCoreOption(client, Option_Mode), id);
+	body.Cleanup();
+	delete body;
+	return sent ? id : 0;
+}
+
+static bool SendRecordCheck(JSON_Object body, const char[] url, const char[] key, int serial, int mode, int id)
+{
+	Handle request = SteamWorks_CreateHTTPRequest(k_EHTTPMethodPOST, url);
+	if (request == null) return false;
+	char payload[4096];
+	json_encode(body, payload, sizeof(payload));
+	DataPack context = new DataPack();
+	context.WriteCell(serial);
+	context.WriteCell(mode);
+	context.WriteCell(id);
+	SteamWorks_SetHTTPRequestHeaderValue(request, "X-Server-Group-Key", key);
+	SteamWorks_SetHTTPRequestRawPostBody(request, "application/json", payload, strlen(payload));
+	SteamWorks_SetHTTPRequestContextValue(request, context);
+	SteamWorks_SetHTTPCallbacks(request, OnCheckComplete);
+	SteamWorks_SetHTTPRequestAbsoluteTimeoutMS(request, 10000);
+	if (SteamWorks_SendHTTPRequest(request)) return true;
+	delete context;
+	delete request;
+	return false;
+}
+
 public void OnCheckComplete(Handle request, bool failure, bool successful, EHTTPStatusCode statusCode, DataPack context)
 {
 	context.Reset();
 	int client = GetClientFromSerial(context.ReadCell());
 	int mode = context.ReadCell();
+	int id = context.ReadCell();
 	delete context;
 	if (client)
 	{
 		char response[4096];
 		HTTP_ReadBody(request, response, sizeof(response));
-		PrintToConsole(client, "GOKZ.TOP | %s HTTP %d: %s", gModeNames[mode], statusCode, response);
-		JSON_Object body = json_decode(response);
+		if (!id) PrintToConsole(client, "GOKZ.TOP | %s HTTP %d: %s", gModeNames[mode], statusCode, response);
+		JSON_Object body = response[0] ? json_decode(response) : null;
 		JSON_Object checks = body != null ? body.GetObject("checks") : null;
+		bool eligible;
 		if (!failure && successful && statusCode == k_EHTTPStatusCode200OK && checks != null)
 		{
-			sCheckAuth[client] = checks.GetBool("authentication") && checks.GetBool("server") && checks.GetBool("group");
-			sCheckMap[client] = checks.GetBool("map") && checks.GetBool("course");
-			sCheckPlayer[client] = checks.GetBool("player") && ClientSettingsValid(client) && (!gRun[client] || gValid[client]);
-			sCheckModes[client][mode] = checks.GetBool("mode") && checks.GetBool("filter");
+			bool auth = checks.GetBool("authentication") && checks.GetBool("server") && checks.GetBool("group");
+			bool map = checks.GetBool("map") && checks.GetBool("course");
+			bool player = checks.GetBool("player");
+			bool supported = checks.GetBool("mode") && checks.GetBool("filter");
+			eligible = auth && map && player && supported;
+			if (!id)
+			{
+				sCheckAuth[client] = auth;
+				sCheckMap[client] = map;
+				sCheckPlayer[client] = player && ClientSettingsValid(client) && (!gRun[client] || gValid[client]);
+				sCheckModes[client][mode] = supported;
+			}
 		}
 		if (body != null) body.Cleanup();
 		delete body;
-		if (--sCheckPending[client] == 0) PrintCheckResult(client);
+		if (id)
+		{
+			Call_StartForward(gH_OnRecordCheck);
+			Call_PushCell(client);
+			Call_PushCell(id);
+			Call_PushCell(eligible);
+			Call_Finish();
+		}
+		else if (--sCheckPending[client] == 0) PrintCheckResult(client);
 	}
 	delete request;
 }

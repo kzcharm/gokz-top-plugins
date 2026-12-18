@@ -1,4 +1,5 @@
 #include <sourcemod>
+#include "gokz-top-settings.inc"
 #include <sdktools>
 #include <clientprefs>
 #include <json>
@@ -90,6 +91,8 @@ public void OnPluginStart()
 	gRoomsEnabled = CreateConVar("gokz_top_ljroom_enabled", "1", "Load long-jump rooms on the next map.");
 	gReviewsEnabled = CreateConVar("gokz_top_reviews_enabled", "1", "Enable map reviews.");
 	gReviewReminder = CreateConVar("gokz_top_reviews_reminder", "1", "Prompt players after finishing.");
+	ApplyTopSettings("gokz_top_reviews_");
+	ApplyTopSettings("gokz_top_ljroom_");
 	Rooms_Init();
 	FindSharedConVars();
 	RegisterCommands();

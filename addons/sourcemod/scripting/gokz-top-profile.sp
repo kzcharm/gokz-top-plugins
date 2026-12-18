@@ -1,4 +1,5 @@
 #include <sourcemod>
+#include "gokz-top-settings.inc"
 #include <sdkhooks>
 #include <sdktools>
 #include <clientprefs>
@@ -115,6 +116,7 @@ public void OnPluginStart()
 	}
 
 	gOverlayEnabled = CreateConVar("gokz_top_profile_overlay", "1", "Enable the Tab statistics overlay.");
+	ApplyTopSettings("gokz_top_profile_");
 	Board_PluginStart();
 	RegisterCommands();
 	OnPluginStart_Scoreboard();

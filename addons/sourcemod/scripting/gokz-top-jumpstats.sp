@@ -1,4 +1,5 @@
 #include <sourcemod>
+#include "gokz-top-settings.inc"
 #include <sdktools>
 #include <SteamWorks>
 #include <json>
@@ -74,6 +75,7 @@ public void OnPluginStart()
 	CreateDirectory(gSpool, 448);
 	QueueInit();
 	gJumpEnabled = CreateConVar("gokz_top_jumpstats_enabled", "1", "Enable jump reports and uploads.");
+	ApplyTopSettings("gokz_top_jumpstats_");
 	gCV_Hibernate = FindConVar("sv_hibernate_when_empty");
 	CreateTimer(0.5, TimerWorker, _, TIMER_REPEAT);
 	LogMessage("[gokz-top-jumpstats] version=%s uploads=event-driven queue=files", GOKZ_TOP_REPLAYS_VERSION);

@@ -106,7 +106,7 @@ public Action Command_TopStatus(int client, int args)
 	if (StrEqual(section, "reload"))
 	{
 		LoadAPIKeyConfig();
-		if (FileExists("cfg/sourcemod/gokz-top/settings.cfg")) ServerCommand("exec sourcemod/gokz-top/settings.cfg");
+		ApplyTopSettings();
 	}
 	else if (section[0] && !StrEqual(section, "perf") && !StrEqual(section, "http")
 		&& !StrEqual(section, "queue") && !StrEqual(section, "doctor") && !StrEqual(section, "retry") && !StrEqual(section, "rooms"))

@@ -1,4 +1,5 @@
 #include <sourcemod>
+#include "gokz-top-settings.inc"
 #include <sdktools>
 #include <SteamWorks>
 #include <json>
@@ -66,10 +67,10 @@ public void OnPluginStart()
 	gCV_Server = CreateConVar("gokz_top_records_server_id", "", "Deprecated: previous server UUID, used only to drain legacy queued jobs. New runs use the authenticated server SteamID.");
 	CreateConVar("gokz_top_records_spool_gib", "10", "Deprecated: run replays upload directly from their original paths; no new spool copies are created.", _, true, 0.0);
 	gCV_ReplayTimeout = CreateConVar("gokz_top_records_replay_timeout", "900", "Total replay upload deadline in seconds; metadata requests retain their 60-second deadline.", _, true, 60.0, true, 3600.0);
-	AutoExecConfig(true, "gokz-top-records", "sourcemod/gokz-top");
 	BuildPath(Path_SM, gSpool, sizeof(gSpool), "data/gokz-top-records");
 	CreateDirectory(gSpool, 448);
 	gRecordsEnabled = CreateConVar("gokz_top_records_enabled", "1", "Enable run submissions.");
+	ApplyTopSettings("gokz_top_records_");
 	Queue_Init();
 	Eligibility_Init();
 	Validation_Init();

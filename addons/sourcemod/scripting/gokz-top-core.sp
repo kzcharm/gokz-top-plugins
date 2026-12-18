@@ -2,7 +2,8 @@
 #include <sdktools>
 #include <clientprefs>
 #include <SteamWorks>
-#include <autoexecconfig>
+#include "gokz-top-settings.inc"
+#include "gokz-top-core/migration.sp"
 
 #include "include/uuid.inc"
 #include <json>
@@ -85,25 +86,21 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int errMax)
 
 public void OnPluginStart()
 {
-	AutoExecConfig_SetFile("gokz-top-core", GOKZ_TOP_CFG_FOLDER);
-	AutoExecConfig_SetCreateFile(true);
-	AutoExecConfig_SetCreateDirectory(true);
-
-	gCV_APIBaseURL = AutoExecConfig_CreateConVar("gokz_top_api_base_url", GOKZ_TOP_DEFAULT_API_BASE_URL,
+	gCV_APIBaseURL = CreateConVar("gokz_top_api_base_url", GOKZ_TOP_DEFAULT_API_BASE_URL,
 		"Base URL for the gokz-top API, without a trailing slash.");
-	gCV_RequestTimeout = AutoExecConfig_CreateConVar("gokz_top_request_timeout", "10",
+	gCV_RequestTimeout = CreateConVar("gokz_top_request_timeout", "10",
 		"HTTP request timeout in seconds.", _, true, 1.0, true, 60.0);
-	gCV_RetryCount = AutoExecConfig_CreateConVar("gokz_top_retry_count", "2",
+	gCV_RetryCount = CreateConVar("gokz_top_retry_count", "2",
 		"Number of retry attempts after the initial HTTP request fails.", _, true, 0.0, true, 5.0);
-	gCV_RetryDelay = AutoExecConfig_CreateConVar("gokz_top_retry_delay", "5.0",
+	gCV_RetryDelay = CreateConVar("gokz_top_retry_delay", "5.0",
 		"Delay in seconds before retrying a failed HTTP request.", _, true, 1.0, true, 30.0);
-	gCV_Debug = AutoExecConfig_CreateConVar("gokz_top_debug", "0",
+	gCV_Debug = CreateConVar("gokz_top_debug", "0",
 		"Log gokz-top HTTP request attempts and failures.", _, true, 0.0, true, 1.0);
 
-	AutoExecConfig_ExecuteFile();
-	AutoExecConfig_CleanFile();
-
 	CreateAPIKeyConfigIfNotExists();
+	if (!MigrateTopSettings(TOP_CONFIG_DIR))
+		SetFailState("Cannot migrate GOKZ.TOP settings. Check cfg/sourcemod/gokz-top permissions and .settings-import");
+	ApplyTopSettings();
 	gCV_APIKey = CreateConVar("gokz_top_api_key", "",
 		"Server group API key sent to authenticated gokz-top endpoints. Set in cfg/sourcemod/gokz-top/apikey.cfg.",
 		FCVAR_PROTECTED);
@@ -129,6 +126,7 @@ public void OnPluginStart()
 
 public void OnAllPluginsLoaded()
 {
+	RetireTopPlugins();
 	GOKZTopPlayers_OnAllPluginsLoaded();
 	for (int client = 1; client <= MaxClients; client++)
 	{
@@ -153,7 +151,7 @@ public void OnMapStart()
 
 public void OnConfigsExecuted()
 {
-	if (FileExists("cfg/sourcemod/gokz-top/settings.cfg")) ServerCommand("exec sourcemod/gokz-top/settings.cfg");
+	ApplyTopSettings();
 	RefreshCurrentMapTier();
 }
 

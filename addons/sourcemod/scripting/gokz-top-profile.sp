@@ -1,5 +1,9 @@
 #include <sourcemod>
 #include <sdkhooks>
+#include <sdktools>
+#include <clientprefs>
+#include <SteamWorks>
+#include <json>
 #include <cstrike>
 
 #include <gokz/core>
@@ -7,12 +11,18 @@
 
 #undef REQUIRE_PLUGIN
 #include <gokz/chat>
+#include <gokz/hud>
+#include <gokz/localdb>
+#include <gokz/progress>
+#include <gokz/jumpstats>
+#include <gokz/replays>
+#pragma dynamic 131072
 #include <gokz/top>
 
 #pragma newdecls required
 #pragma semicolon 1
 
-#define GOKZ_TOP_PROFILE_VERSION "0.2.1"
+#define GOKZ_TOP_PROFILE_VERSION GOKZ_VERSION
 #define CLAN_TAG_BYTES 16
 #define MAX_STEAM_GROUP_TAG_LENGTH 9
 #define GOKZ_TOP_RANK_COUNT 10
@@ -63,6 +73,8 @@ stock char gC_GokzTopRankName[GOKZ_TOP_RANK_COUNT + 1][] =
 	"Legend"
 };
 
+ConVar gOverlayEnabled;
+#include "gokz-top-profile/overlay.sp"
 #include "gokz-top-profile/api.sp"
 #include "gokz-top-profile/legacy_disable.sp"
 #include "gokz-top-profile/options.sp"
@@ -102,6 +114,8 @@ public void OnPluginStart()
 		return;
 	}
 
+	gOverlayEnabled = CreateConVar("gokz_top_profile_overlay", "1", "Enable the Tab statistics overlay.");
+	Board_PluginStart();
 	RegisterCommands();
 	OnPluginStart_Scoreboard();
 }
@@ -150,6 +164,7 @@ public void OnLibraryRemoved(const char[] name)
 
 public void OnMapStart()
 {
+	Board_MapStart();
 	OnMapStart_Scoreboard();
 }
 
@@ -199,6 +214,7 @@ public Action Timer_CaptureSteamGroupTag(Handle timer, int userID)
 public void OnClientDisconnect(int client)
 {
 	ResetClanTagState(client);
+	Board_ClientDisconnect(client);
 	Profile_OnClientDisconnect(client);
 }
 

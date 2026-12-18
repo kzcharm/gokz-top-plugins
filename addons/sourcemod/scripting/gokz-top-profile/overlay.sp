@@ -1,31 +1,3 @@
-#include <sourcemod>
-#include <sdktools>
-#include <cstrike>
-#include <clientprefs>
-#include <SteamWorks>
-#include <json>
-#include <gokz/core>
-#include <gokz/hud>
-#undef REQUIRE_PLUGIN
-#include <gokz/progress>
-#include <gokz/localdb>
-#include <gokz/jumpstats>
-#include <gokz/replays>
-#define REQUIRE_PLUGIN
-#include <gokz/top>
-
-#pragma newdecls required
-#pragma semicolon 1
-#pragma dynamic 131072
-
-public Plugin myinfo =
-{
-    name = "KZ Player Board",
-    author = "AXE",
-    description = "Player and course statistics while holding the scoreboard",
-    version = "2.0.0"
-};
-
 Cookie g_TabInfo;
 Handle g_ScoreHud, g_MapHud, g_RunHud;
 bool g_ScoreHeld[MAXPLAYERS + 1];
@@ -33,7 +5,7 @@ float g_NextHudUpdate[MAXPLAYERS + 1];
 
 #include "gokz-top-board/card.sp"
 
-public void OnPluginStart()
+void Board_PluginStart()
 {
     LoadTranslations("kz_ui.phrases");
     g_TabInfo = new Cookie("gokz_top_tabinfo", "Show scoreboard information while holding Tab", CookieAccess_Private);
@@ -43,14 +15,19 @@ public void OnPluginStart()
     g_RunHud = CreateHudSynchronizer();
 }
 
-public void OnMapStart()
+public void GOKZTop_OnEndpointChanged()
+{
+    for (int i = 1; i <= MaxClients; i++) ResetCard(i);
+}
+
+void Board_MapStart()
 {
     GetCurrentMap(g_Map, sizeof(g_Map));
     GetMapDisplayName(g_Map, g_DisplayMap, sizeof(g_DisplayMap));
     for (int i = 1; i <= MaxClients; i++) ResetCard(i);
 }
 
-public void OnClientDisconnect(int client)
+void Board_ClientDisconnect(int client)
 {
     g_ReplaySteam[client][0] = 0;
     ResetCard(client);
@@ -106,6 +83,7 @@ public Action ToggleTabInfo(int client, int args)
 public void OnPlayerRunCmdPost(int client, int buttons, int impulse, const float vel[3], const float angles[3],
     int weapon, int subtype, int cmdnum, int tickcount, int seed, const int mouse[2])
 {
+    if (gOverlayEnabled == null || !gOverlayEnabled.BoolValue || !gB_GokzTop) return;
     bool held = (buttons & IN_SCORE) != 0;
     if (!held && !g_ScoreHeld[client]) return;
     if (!IsHuman(client) || g_ScoreHud == null) return;

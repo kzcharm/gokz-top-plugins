@@ -9,4 +9,4 @@
 
 
 
-#define GOKZ_VERSION ""
+#define GOKZ_VERSION "2.0.0-dev"

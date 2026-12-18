@@ -1,3 +1,22 @@
+ConVar gStatusEnabled;
+bool gStatusSleeping;
+
+public void OnServerEnterHibernation()
+{
+	gStatusSleeping = true;
+	delete gH_HeartbeatTimer;
+	delete gH_QueuedHeartbeatTimer;
+	delete gH_GlobalRefreshTimer;
+}
+
+public void OnServerExitHibernation()
+{
+	gStatusSleeping = false;
+	CreateHeartbeatTimer();
+	QueueImmediateHeartbeat();
+	QueueGlobalStatusRefresh();
+}
+
 void CreateHeartbeatTimer()
 {
 	delete gH_HeartbeatTimer;
@@ -25,6 +44,7 @@ public Action Timer_SendQueuedHeartbeat(Handle timer)
 
 void SendServerHeartbeat()
 {
+	if (gStatusSleeping || !gStatusEnabled.BoolValue) return;
 	TryRefreshPublicIPIfNeeded();
 	if (!HasFreshPublicIP())
 	{

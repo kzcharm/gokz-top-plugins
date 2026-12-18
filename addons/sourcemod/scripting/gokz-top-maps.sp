@@ -1,5 +1,9 @@
 #include <sourcemod>
 #include <sdktools>
+#include <clientprefs>
+#include <json>
+#include <axekz/autosafe>
+#pragma dynamic 524288
 
 #include <gokz>
 #include <gokz/core>
@@ -12,9 +16,9 @@
 
 public Plugin myinfo =
 {
-	name = "GOKZ Top Reviews",
+	name = "GOKZ Top Maps",
 	author = "Cinyan10",
-	description = "Rate maps and browse map comments through the gokz-top v2 API",
+	description = "Map ratings, comments and long-jump practice blocks",
 	version = GOKZ_VERSION,
 	url = GOKZ_SOURCE_URL
 };
@@ -66,6 +70,8 @@ int gI_CurrentMapGameplayCount;
 int gI_CurrentMapVisualsCount;
 int gI_CurrentMapCommentsCount;
 
+int gSummarySerial;
+ConVar gReviewsEnabled, gRoomsEnabled, gReviewReminder;
 #include "gokz-top-reviews/state.sp"
 #include "gokz-top-reviews/http.sp"
 #include "gokz-top-reviews/reviews.sp"
@@ -73,12 +79,18 @@ int gI_CurrentMapCommentsCount;
 #include "gokz-top-reviews/menus.sp"
 #include "gokz-top-reviews/commands.sp"
 
+#include "gokz-top-ljroom/rooms.sp"
+
 public void OnPluginStart()
 {
 	LoadTranslations("common.phrases");
 	LoadTranslations("gokz-common.phrases");
 	LoadTranslations("gokz-top-reviews.phrases");
 
+	gRoomsEnabled = CreateConVar("gokz_top_ljroom_enabled", "1", "Load long-jump rooms on the next map.");
+	gReviewsEnabled = CreateConVar("gokz_top_reviews_enabled", "1", "Enable map reviews.");
+	gReviewReminder = CreateConVar("gokz_top_reviews_reminder", "1", "Prompt players after finishing.");
+	Rooms_Init();
 	FindSharedConVars();
 	RegisterCommands();
 	AddCommandListener(Command_Say, "say");
@@ -88,8 +100,9 @@ public void OnPluginStart()
 public void OnMapStart()
 {
 	GetCurrentMap(gC_CurrentMapName, sizeof(gC_CurrentMapName));
+	gSummarySerial++;
 	ResetMapReviewState();
-	FetchCurrentMapInfo();
+	ClearMapLoad();
 }
 
 public void OnClientDisconnect(int client)
@@ -104,7 +117,7 @@ public void OnClientDisconnect(int client)
 
 public void GOKZ_OnTimerEnd_Post(int client, int course, float time, int teleportsUsed)
 {
-	if (!IsValidClient(client) || course != 0 || gB_RateReminderSent[client])
+	if (!gReviewsEnabled.BoolValue || !gReviewReminder.BoolValue || !IsValidClient(client) || course != 0 || gB_RateReminderSent[client])
 	{
 		return;
 	}

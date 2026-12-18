@@ -152,11 +152,20 @@ bool GetStoredPB(int client, int mode, int recordType, const char[] mapName, flo
 
 void ClearClientPBStorage(int client)
 {
-	// PB keys include Steam account ID, so stale entries cannot leak across clients.
-	if (client <= 0)
+	if (client <= 0 || !IsClientAuthorized(client)) return;
+	char prefix[32], key[256];
+	FormatEx(prefix, sizeof(prefix), "%d|", GetSteamAccountID(client));
+	StringMapSnapshot keys = gSM_PBRevision.Snapshot();
+	for (int i; i < keys.Length; i++)
 	{
-		return;
+		keys.GetKey(i, key, sizeof(key));
+		if (StrContains(key, prefix) != 0) continue;
+		gSM_PBTime.Remove(key);
+		gSM_PBPoints.Remove(key);
+		gSM_PBDate.Remove(key);
+		gSM_PBRevision.Remove(key);
 	}
+	delete keys;
 }
 
 void BuildPBKey(int client, int mode, int recordType, const char[] mapName, char[] key, int keyLength)

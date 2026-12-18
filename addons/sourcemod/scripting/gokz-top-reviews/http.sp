@@ -7,34 +7,13 @@ void FindSharedConVars()
 
 void ReviewLog(const char[] fmt, any ...)
 {
+	ConVar debug = FindConVar("gokz_top_debug");
+	if (debug == null || !debug.BoolValue) return;
 	char buffer[512];
 	VFormat(buffer, sizeof(buffer), fmt, 2);
-	PrintToServer("[gokz-top-reviews] %s", buffer);
 	LogMessage("[gokz-top-reviews] %s", buffer);
 }
 
-void BuildLogSnippet(const char[] input, char[] out, int maxlen)
-{
-	out[0] = '\0';
-
-	int outPos = 0;
-	for (int i = 0; input[i] != '\0' && outPos + 1 < maxlen; i++)
-	{
-		char c = input[i];
-		if (c == '\r' || c == '\n' || c == '\t')
-		{
-			if (outPos + 1 < maxlen)
-			{
-				out[outPos++] = ' ';
-			}
-			continue;
-		}
-
-		out[outPos++] = c;
-	}
-
-	out[outPos] = '\0';
-}
 
 void GetReviewRequestTypeLabel(int type, char[] out, int maxlen)
 {
@@ -148,9 +127,8 @@ bool DispatchRequest(Handle request, int userId, int type, int flags = 0)
 	char typeLabel[32];
 	GetReviewRequestTypeLabel(type, typeLabel, sizeof(typeLabel));
 	ReviewLog(
-		"event=dispatch type=%s userid=%d flags=%d sent=%d",
+		"event=dispatch type=%s flags=%d sent=%d",
 		typeLabel,
-		userId,
 		flags,
 		sent
 	);
@@ -403,18 +381,14 @@ public void OnHTTPCompleted(Handle request, bool failure, bool requestSuccessful
 	char body[4096];
 	ReadResponseBody(request, body, sizeof(body));
 
-	char snippet[512];
-	BuildLogSnippet(body, snippet, sizeof(snippet));
 	char typeLabel[32];
 	GetReviewRequestTypeLabel(requestType, typeLabel, sizeof(typeLabel));
 	ReviewLog(
-		"event=http_complete type=%s userid=%d status=%d failure=%d request_successful=%d body=%s",
+		"event=http_complete type=%s status=%d failure=%d request_successful=%d",
 		typeLabel,
-		userId,
 		status,
 		failure,
-		requestSuccessful,
-		snippet
+		requestSuccessful
 	);
 
 	if (request != INVALID_HANDLE)
@@ -461,16 +435,13 @@ public void OnHTTPCompleted(Handle request, bool failure, bool requestSuccessful
 
 void HandleRequestFailure(int requestType, int client, int status, const char[] body)
 {
-	char snippet[512];
-	BuildLogSnippet(body, snippet, sizeof(snippet));
 	char typeLabel[32];
 	GetReviewRequestTypeLabel(requestType, typeLabel, sizeof(typeLabel));
 	ReviewLog(
-		"event=request_failure type=%s client=%d status=%d body=%s",
+		"event=request_failure type=%s client=%d status=%d",
 		typeLabel,
 		client,
-		status,
-		snippet
+		status
 	);
 
 	if (requestType == ReviewRequestType_MapInfo)

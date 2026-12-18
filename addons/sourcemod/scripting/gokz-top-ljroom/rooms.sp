@@ -1,20 +1,3 @@
-#include <sourcemod>
-#include <sdktools>
-#include <clientprefs>
-#include <SteamWorks>
-#include <json>
-
-#include <gokz/core>
-#include <axekz/autosafe>
-
-#define REQUIRE_PLUGIN
-#include <gokz/top>
-#undef REQUIRE_PLUGIN
-
-#pragma newdecls required
-#pragma semicolon 1
-#pragma dynamic 524288
-
 #define LJROOM_DEFAULT_DISTANCE 260
 #define LJROOM_MAX_RESPONSE_LENGTH 65536
 #define LJROOM_USER_AGENT "gokz-top-ljroom/" ... GOKZ_VERSION
@@ -31,17 +14,6 @@ enum SpotField
 	Spot_FieldCount
 };
 
-public Plugin myinfo =
-{
-	name = "GOKZ Top LJ Room",
-	author = "Evan, Cinyan10, OpenAI",
-	description = "Teleports players to detected LJ blocks loaded from GOKZ.TOP",
-	version = GOKZ_VERSION,
-	url = GOKZ_SOURCE_URL
-};
-
-ConVar gCV_APIBaseURL;
-ConVar gCV_RequestTimeout;
 ArrayList gA_Spots;
 Cookie gC_DefaultDistance;
 bool gB_DataReady;
@@ -54,7 +26,7 @@ char gC_ResponseBuffer[LJROOM_MAX_RESPONSE_LENGTH];
 #include "gokz-top-ljroom/http.sp"
 #include "gokz-top-ljroom/commands.sp"
 
-public void OnPluginStart()
+void Rooms_Init()
 {
 	LoadTranslations("gokz-common.phrases");
 	LoadTranslations("gokz-top-ljroom.phrases");
@@ -65,7 +37,7 @@ public void OnPluginStart()
 		"Preferred LJ block distance used by !lj",
 		CookieAccess_Private
 	);
-	RegisterCommands();
+	RegisterRoomCommands();
 }
 
 public void OnAllPluginsLoaded()
@@ -84,12 +56,9 @@ public void OnPluginEnd()
 	delete gC_DefaultDistance;
 }
 
-public void OnMapStart()
-{
-	ClearMapLoad();
-}
-
 public void OnConfigsExecuted()
 {
-	BeginMapLoad();
+	FindSharedConVars();
+	if (gRoomsEnabled.BoolValue) BeginMapLoad();
+	if (gReviewsEnabled.BoolValue) FetchCurrentMapInfo();
 }

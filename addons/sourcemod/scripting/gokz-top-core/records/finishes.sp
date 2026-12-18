@@ -83,18 +83,21 @@ public Action Timer_RefreshFinishedPBs(Handle timer)
 public void GOKZTop_OnRecordAccepted(const char[] apiBaseURL, const char[] steamID64, const char[] mapName,
 	int course, int mode, float runTime, int teleports, const char[] recordUUID)
 {
-	if (course != 0 || !IsSupportedRecordsMode(mode)) return;
+	if (!IsSupportedRecordsMode(mode)) return;
 	char environment[512], currentMap[GOKZ_TOP_MAP_NAME_LENGTH];
 	gCV_APIBaseURL.GetString(environment, sizeof(environment));
 	GetCurrentDisplayMap(currentMap, sizeof(currentMap));
 	char displayMap[GOKZ_TOP_MAP_NAME_LENGTH];
 	GetMapDisplayName(mapName, displayMap, sizeof(displayMap));
 	if (!StrEqual(apiBaseURL, environment) || !StrEqual(displayMap, currentMap)) return;
+	InvalidateStats(steamID64, true);
 	for (int client = 1; client <= MaxClients; client++)
 	{
 		if (!IsClientInGame(client) || IsFakeClient(client)) continue;
 		char steam[32];
 		if (!GetClientAuthId(client, AuthId_SteamID64, steam, sizeof(steam)) || !StrEqual(steam, steamID64)) continue;
+		RefreshLeaderboardData(client, mode);
+		if (course != 0) continue;
 		for (int recordType = 0; recordType <= (teleports == 0 ? 1 : 0); recordType++)
 		{
 			// Wake a pending finish after arbitrarily long upload outages. A later finish owns its own comparison.

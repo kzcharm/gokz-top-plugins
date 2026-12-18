@@ -31,11 +31,7 @@ void HandleConnectResponse(const char[] responseBody)
 		FormatFallbackKickMessage(responseBody, banType, kickMessage, sizeof(kickMessage));
 	}
 
-	LogMessage("[gokz-top-core] Kicking banned player client=%d steamid64=%s session_id=%s client_language=%s",
-		client,
-		gC_PlayerSteamID64[client],
-		gC_SessionID[client],
-		gC_ClientLanguage[client]);
+	LogMessage("[gokz-top-core] Kicking banned player client=%d", client);
 	ClearSession(client);
 	KickClient(client, "%s", kickMessage);
 }

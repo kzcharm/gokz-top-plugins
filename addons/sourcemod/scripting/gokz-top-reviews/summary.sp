@@ -1,43 +1,25 @@
 void FetchCurrentMapInfo()
 {
-	if (gB_CurrentMapInfoInFlight)
-	{
-		ReviewLog("event=fetch_map_info_skipped reason=in_flight map=%s", gC_CurrentMapName);
-		return;
-	}
+	if (gB_CurrentMapInfoInFlight || !gReviewsEnabled.BoolValue) return;
+	char encoded[PLATFORM_MAX_PATH * 3], path[1024];
+	URLEncode(gC_CurrentMapName, encoded, sizeof(encoded));
+	FormatEx(path, sizeof(path), "/v1/maps?name=%s&limit=1", encoded);
+	if (gB_CurrentMapInfoFetched) GOKZTop_InvalidateMap();
+	gB_CurrentMapInfoInFlight = GOKZTop_ReadStats(path, OnMapSummary, gSummarySerial);
+	if (!gB_CurrentMapInfoInFlight) FailPendingSubmissionsAfterMapInfo();
+}
 
-	char encodedMapName[PLATFORM_MAX_PATH * 3];
-	URLEncode(gC_CurrentMapName, encodedMapName, sizeof(encodedMapName));
-
-	char query[512];
-	Format(query, sizeof(query), "name=%s&limit=1", encodedMapName);
-
-	char url[1024];
-	if (!BuildAPIURL(url, sizeof(url), "/v1/maps", query))
-	{
-		ReviewLog("event=fetch_map_info_aborted reason=missing_base_url map=%s", gC_CurrentMapName);
-		return;
-	}
-
-	LogAuthMode();
-	ReviewLog("event=fetch_map_info map=%s url=%s", gC_CurrentMapName, url);
-
-	Handle request = CreateAPIRequest(k_EHTTPMethodGET, url);
-	if (request == INVALID_HANDLE || !DispatchRequest(request, 0, ReviewRequestType_MapInfo))
-	{
-		if (request != INVALID_HANDLE)
-		{
-			delete request;
-		}
-		return;
-	}
-
-	gB_CurrentMapInfoInFlight = true;
+public void OnMapSummary(const char[] body, int status, any generation)
+{
+	if (generation != gSummarySerial) return;
+	gB_CurrentMapInfoInFlight = false;
+	if (status == 200) HandleCurrentMapInfoSuccess(body);
+	else FailPendingSubmissionsAfterMapInfo();
 }
 
 public Action GOKZTop_OnModeSummary(int client, int mode, const char[] wrLine, const char[] pbLine)
 {
-	if (gB_JoinSummaryPrinted[client]) return Plugin_Continue;
+	if (!gReviewsEnabled.BoolValue || gB_JoinSummaryPrinted[client]) return Plugin_Continue;
 	if (!gB_CurrentMapInfoFetched)
 	{
 		if (!gB_CurrentMapInfoInFlight) FetchCurrentMapInfo();

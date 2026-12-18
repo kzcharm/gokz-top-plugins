@@ -73,7 +73,7 @@ void UpdateRank(int client, int mode)
 
 	if (!gB_GokzTop || !GOKZTop_IsLeaderboardDataLoaded(client, dataMode))
 	{
-		if (gB_GokzTop)
+		if (gB_GokzTop && !GOKZTop_IsLeaderboardDataLoaded(client, dataMode))
 		{
 			GOKZTop_RefreshLeaderboardData(client, dataMode);
 		}

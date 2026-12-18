@@ -12,7 +12,8 @@
 #pragma newdecls required
 #pragma semicolon 1
 
-#define GOKZ_TOP_VERSION "1.0.2"
+#include <gokz>
+#define GOKZ_TOP_VERSION GOKZ_VERSION
 #define GOKZ_TOP_DEFAULT_API_BASE_URL "https://api.gokz.top"
 #define GOKZ_TOP_MAX_URL_LENGTH 512
 #define GOKZ_TOP_MAX_BODY_LENGTH 16384
@@ -47,8 +48,10 @@ int gI_LeaderboardPoints[MAXPLAYERS + 1][GOKZTOP_MODE_COUNT];
 char gC_LeaderboardRegion[MAXPLAYERS + 1][GOKZTOP_MODE_COUNT][8];
 GlobalForward gH_OnLeaderboardDataFetched;
 
+#pragma dynamic 524288
 #include "gokz-top-core/players.sp"
 #include "gokz-top-core/records.sp"
+#include "gokz-top-core/service.sp"
 
 
 
@@ -56,6 +59,8 @@ GlobalForward gH_OnLeaderboardDataFetched;
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int errMax)
 {
+	CreateNative("GOKZTop_ReadStats", Native_ReadStats);
+	CreateNative("GOKZTop_InvalidateMap", Native_InvalidateMap);
 	CreateNative("GOKZTop_GetCurrentMapTier", Native_GetCurrentMapTier);
 	CreateNative("GOKZTop_PostJSON", Native_PostJSON);
 	CreateNative("GOKZTop_GetHTTPConfig", Native_GetHTTPConfig);
@@ -108,6 +113,7 @@ public void OnPluginStart()
 
 	GOKZTopPlayers_OnPluginStart();
 	GOKZTopRecords_OnPluginStart();
+	InitService();
 
 	gH_OnLeaderboardDataFetched = new GlobalForward(
 		"GOKZTop_OnLeaderboardDataFetched",
@@ -138,7 +144,7 @@ public void OnPluginEnd()
 
 public void OnMapStart()
 {
-	for (int client = 1; client <= MaxClients; client++) ClearPendingPBFinishes(client);
+	ResetStatistics();
 	gI_TierMapSerial++;
 	gI_CurrentMapTier = 0;
 	gI_NextTierRequest = 0;
@@ -147,6 +153,7 @@ public void OnMapStart()
 
 public void OnConfigsExecuted()
 {
+	if (FileExists("cfg/sourcemod/gokz-top/settings.cfg")) ServerCommand("exec sourcemod/gokz-top/settings.cfg");
 	RefreshCurrentMapTier();
 }
 
@@ -174,6 +181,15 @@ public void OnClientPutInServer(int client)
 
 public void OnClientDisconnect(int client)
 {
+	if (!IsFakeClient(client))
+	{
+		char steam[32];
+		if (!GetClientAuthId(client, AuthId_SteamID64, steam, sizeof(steam)))
+			strcopy(steam, sizeof(steam), gC_PlayerSteamID64[client]);
+		if (steam[0]) InvalidateStats(steam, false);
+		ClearClientPBStorage(client);
+		ClearClientLeaderboardCache(client);
+	}
 	ClearPendingPBFinishes(client);
 	GOKZTopPlayers_OnClientDisconnect(client);
 }
@@ -335,6 +351,12 @@ bool PostJSON(const char[] path, const char[] body)
 		return false;
 	}
 
+	if (StrEqual(path, "/v1/servers/status"))
+	{
+		if (sSleeping || sStatusBusy || GetTime() < sStatusDue) return false;
+		sStatusBusy = SendRequestFromPack(CreateRequestPack(path, body, 0));
+		return sStatusBusy;
+	}
 	DataPack pack = CreateRequestPack(path, body, gCV_RetryCount.IntValue);
 	return SendRequestFromPack(pack);
 }
@@ -509,6 +531,7 @@ DataPack CreateLeaderboardRequestPack(int userID, int mode, int retriesRemaining
 	pack.WriteCell(userID);
 	pack.WriteCell(mode);
 	pack.WriteCell(retriesRemaining);
+	pack.WriteCell(sLeaderboardEpoch);
 	return pack;
 }
 
@@ -520,7 +543,7 @@ bool SendLeaderboardRequestFromPack(DataPack pack)
 	ReadLeaderboardRequestPack(pack, userID, mode, retriesRemaining);
 
 	int client = GetClientOfUserId(userID);
-	if (!IsValidLeaderboardCacheSlot(client, mode)
+	if (pack.ReadCell() != sLeaderboardEpoch || !IsValidLeaderboardCacheSlot(client, mode)
 		|| !IsClientInGame(client)
 		|| IsFakeClient(client))
 	{
@@ -590,7 +613,7 @@ public void OnLeaderboardHTTPComplete(Handle request, bool failure, bool request
 	ReadLeaderboardRequestPack(pack, userID, mode, retriesRemaining);
 
 	int client = GetClientOfUserId(userID);
-	if (!IsValidLeaderboardCacheSlot(client, mode)
+	if (pack.ReadCell() != sLeaderboardEpoch || !IsValidLeaderboardCacheSlot(client, mode)
 		|| !IsClientInGame(client)
 		|| IsFakeClient(client))
 	{
@@ -856,6 +879,27 @@ public void OnHTTPComplete(Handle request, bool failure, bool requestSuccessful,
 		sizeof(gC_RequestBodyBuffer),
 		retriesRemaining);
 
+	if (StrEqual(gC_RequestPathBuffer, "/v1/servers/status"))
+	{
+		sStatusBusy = false;
+		if (IsHTTPResponseOK(failure, requestSuccessful, statusCode))
+		{
+			if (sStatusFailures) LogMessage("Server status reporting recovered");
+			sStatusFailures = sStatusDue = 0;
+		}
+		else
+		{
+			if (!sStatusFailures) LogError("Server status failed (HTTP %d). Backing off", statusCode);
+			sStatusFailures++;
+			int delay = sStatusFailures >= 5 ? 60 : (2 << sStatusFailures);
+			char retry[32];
+			if (SteamWorks_GetHTTPResponseHeaderValue(request, "Retry-After", retry, sizeof(retry)) && StringToInt(retry) > delay) delay = StringToInt(retry);
+			sStatusDue = GetTime() + delay;
+		}
+		delete request;
+		delete pack;
+		return;
+	}
 	if (IsHTTPResponseOK(failure, requestSuccessful, statusCode))
 	{
 		Call_OnSessionEventPostedIfNeeded(request, gC_RequestPathBuffer);

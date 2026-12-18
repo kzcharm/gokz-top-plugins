@@ -7,6 +7,7 @@ void RegisterCommands()
 
 public Action Command_Rate(int client, int args)
 {
+	if (!gReviewsEnabled.BoolValue) return Plugin_Continue;
 	if (!IsValidClientForReview(client))
 	{
 		ReplyToCommand(client, "[GOKZ.TOP] This command can only be used in-game.");
@@ -148,6 +149,7 @@ public Action Command_Rate(int client, int args)
 
 public Action Command_Comments(int client, int args)
 {
+	if (!gReviewsEnabled.BoolValue) return Plugin_Continue;
 	if (!IsValidClientForReview(client))
 	{
 		return Plugin_Handled;
@@ -160,6 +162,7 @@ public Action Command_Comments(int client, int args)
 
 public Action Command_Say(int client, const char[] command, int argc)
 {
+	if (!gReviewsEnabled.BoolValue) return Plugin_Continue;
 	if (!IsValidClientForReview(client) || !gB_CaptureComment[client])
 	{
 		return Plugin_Continue;

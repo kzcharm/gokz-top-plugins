@@ -1,6 +1,8 @@
 #include <gokz/core>
 
+#if !defined GOKZ_TOP_STEAMID64_LENGTH
 #define GOKZ_TOP_STEAMID64_LENGTH 32
+#endif
 #define GOKZ_TOP_MAP_NAME_LENGTH 256
 #define GOKZ_TOP_DATE_LENGTH 16
 #define GOKZ_TOP_RECORD_TYPE_NUB 0

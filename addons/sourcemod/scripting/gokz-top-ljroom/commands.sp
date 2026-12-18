@@ -1,14 +1,13 @@
-void RegisterCommands()
+void RegisterRoomCommands()
 {
 	RegConsoleCmd("sm_lj", Command_LJ, "Teleport to a detected LJ block. Usage: !lj [distance]");
 	RegConsoleCmd("sm_ljroom", Command_LJ, "Teleport to a detected LJ block. Usage: !ljroom [distance]");
 	RegConsoleCmd("sm_ljdefault", Command_LJDefault, "Set the default LJ block distance. Usage: !ljdefault <distance>");
-	RegAdminCmd("sm_ljreload", Command_Reload, ADMFLAG_ROOT, "Reload detected LJ blocks for the current map.");
-	RegAdminCmd("sm_reloadlj", Command_Reload, ADMFLAG_ROOT, "Reload detected LJ blocks for the current map.");
 }
 
 public Action Command_LJ(int client, int args)
 {
+	if (!gRoomsEnabled.BoolValue) return Plugin_Continue;
 	if (!IsUsableClient(client))
 	{
 		return Plugin_Handled;
@@ -104,6 +103,7 @@ public Action Command_LJ(int client, int args)
 
 public Action Command_LJDefault(int client, int args)
 {
+	if (!gRoomsEnabled.BoolValue) return Plugin_Continue;
 	if (!IsUsableClient(client))
 	{
 		return Plugin_Handled;
@@ -139,11 +139,16 @@ public Action Command_LJDefault(int client, int args)
 	return Plugin_Handled;
 }
 
-public Action Command_Reload(int client, int args)
+public void GOKZTop_OnDiagnostics(int client, const char[] section)
 {
+	if (!StrEqual(section, "rooms")) return;
+	if (!gRoomsEnabled.BoolValue)
+	{
+		ReplyToCommand(client, "[LJ] LJ rooms are disabled.");
+		return;
+	}
 	BeginMapLoad();
 	ReplyToCommand(client, "[LJ] Reloading detected LJ blocks for the current map.");
-	return Plugin_Handled;
 }
 
 int GetDefaultDistance(int client)

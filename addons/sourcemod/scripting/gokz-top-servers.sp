@@ -14,7 +14,7 @@
 #pragma newdecls required
 #pragma semicolon 1
 
-#define GOKZ_TOP_SERVERS_VERSION "0.2.0"
+#define GOKZ_TOP_SERVERS_VERSION GOKZ_VERSION
 #define GOKZ_TOP_CFG_FOLDER "sourcemod/gokz-top"
 #define GOKZ_TOP_SERVERS_CACHE_PATH "data/gokz-top/public_ip_cache.json"
 #define GOKZ_TOP_SERVERS_CACHE_DIR "data/gokz-top"
@@ -91,6 +91,7 @@ public void OnPluginStart()
 {
 	GetCurrentMap(gC_CurrentMap, sizeof(gC_CurrentMap));
 	FindRequiredConVars();
+	gStatusEnabled = CreateConVar("gokz_top_servers_enabled", "1", "Report server status while awake.");
 	CreateConVars();
 	LoadPublicIPCache();
 	InitializeServerPerformance();

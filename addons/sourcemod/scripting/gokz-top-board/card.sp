@@ -95,27 +95,24 @@ int ReadContext(DataPack pack)
 
 void LookupCard(int player, Lookup kind, const char[] path, const char[] mapParameter = "")
 {
-    char base[512], unusedKey[256], url[1024];
-    GOKZTop_GetHTTPConfig(base, sizeof(base), unusedKey, sizeof(unusedKey));
-    FormatEx(url, sizeof(url), "%s%s", base, path);
-    Handle req = SteamWorks_CreateHTTPRequest(k_EHTTPMethodGET, url);
-    if (req == null) return;
-    SteamWorks_SetHTTPRequestHeaderValue(req, "Accept", "application/json");
-    SteamWorks_SetHTTPRequestUserAgentInfo(req, "gokz-top-board/2.0");
-    if (mapParameter[0] && !SteamWorks_SetHTTPRequestGetOrPostParameter(req, mapParameter, g_DisplayMap))
+    char full[768], encoded[PLATFORM_MAX_PATH * 3];
+    int written;
+    for (int i; g_DisplayMap[i] && written + 3 < sizeof(encoded); i++)
     {
-        delete req;
-        return;
+        int c = g_DisplayMap[i] & 255;
+        if (IsCharAlpha(c) || IsCharNumeric(c) || c == '_' || c == '-' || c == '.') encoded[written++] = c;
+        else written += FormatEx(encoded[written], sizeof(encoded) - written, "%%%02X", c);
     }
+    encoded[written] = 0;
+    if (kind == MapInfo) FormatEx(full, sizeof(full), "/v1/maps?name=%s&limit=1", encoded);
+    else if (mapParameter[0]) FormatEx(full, sizeof(full), "/v1/records/pb?map_name=%s&%s", encoded, path[15]);
+    else strcopy(full, sizeof(full), path);
     DataPack pack = CardContext(player);
     pack.WriteCell(kind);
-    SteamWorks_SetHTTPRequestContextValue(req, pack);
-    SteamWorks_SetHTTPCallbacks(req, CardResponse);
-    SteamWorks_SetHTTPRequestAbsoluteTimeoutMS(req, 12000);
-    if (!SteamWorks_SendHTTPRequest(req))
+    if (!GOKZTop_ReadStats(full, CardResponse, pack))
     {
-        delete req;
         delete pack;
+        g_Card[player].refreshAt = GetTime() + 10;
     }
 }
 
@@ -193,28 +190,19 @@ float JSONNumber(JSON_Object row, const char[] key)
     return row.GetKeyType(key) == Type_Float ? row.GetFloat(key) : 0.0;
 }
 
-public void CardResponse(Handle req, bool failed, bool success, EHTTPStatusCode status, DataPack pack)
+public void CardResponse(const char[] body, int status, any context)
 {
+    DataPack pack = view_as<DataPack>(context);
     int player = ReadContext(pack);
     Lookup kind = pack.ReadCell();
     delete pack;
-    int size;
-    if (player && !failed && success && status == k_EHTTPStatusCode200OK && SteamWorks_GetHTTPResponseBodySize(req, size) && size > 0 && size < 32768)
-    {
-        char[] body = new char[size + 1];
-        if (SteamWorks_GetHTTPResponseBodyData(req, body, size))
-        {
-            body[size] = 0;
-            JSON_Object root = json_decode(body);
-            if (root != null)
-            {
-                ApplyLookup(player, kind, root);
-                root.Cleanup();
-                delete root;
-            }
-        }
-    }
-    delete req;
+    if (!player) return;
+    if (status != 200) { g_Card[player].refreshAt = GetTime() + 10; return; }
+    JSON_Object root = json_decode(body);
+    if (root == null) return;
+    ApplyLookup(player, kind, root);
+    root.Cleanup();
+    delete root;
 }
 
 void ApplyLookup(int player, Lookup kind, JSON_Object root)
@@ -372,7 +360,7 @@ void ShowScoreCard(int viewer)
     }
     if (GetTime() >= g_Card[player].refreshAt)
     {
-        g_Card[player].refreshAt = GetTime() + 60;
+        g_Card[player].refreshAt = 2147483647;
         g_Generation[player]++;
         RequestFrame(LoadCard, CardContext(player));
     }

@@ -34,17 +34,16 @@ void RefreshCurrentMapTier()
 	SendRecordGETRequest(path, OnCurrentMapTier, pack);
 }
 
-public void OnCurrentMapTier(Handle request, bool failure, bool success, EHTTPStatusCode status, DataPack pack)
+public void OnCurrentMapTier(const char[] body, int status, any context)
 {
+	DataPack pack = view_as<DataPack>(context);
 	pack.Reset();
 	int serial = pack.ReadCell();
 	char map[GOKZ_TOP_MAP_NAME_LENGTH];
 	pack.ReadString(map, sizeof(map));
 	delete pack;
 
-	static char body[GOKZ_TOP_MAX_BODY_LENGTH];
-	if (serial == gI_TierMapSerial && IsHTTPResponseOK(failure, success, status)
-		&& ReadHTTPResponseBody(request, body, sizeof(body)))
+	if (serial == gI_TierMapSerial && status == 200)
 	{
 		JSON_Object rows = json_decode(body);
 		if (rows != null && rows.IsArray && rows.Length == 1)
@@ -64,7 +63,6 @@ public void OnCurrentMapTier(Handle request, bool failure, bool success, EHTTPSt
 		}
 		json_cleanup(rows);
 	}
-	delete request;
 }
 
 void RequestTier(int client)
@@ -169,7 +167,7 @@ bool RequestPBDiff(int client, int mode, int recordType, float runTime, float ol
 		typeName);
 
 	DataPack pack = CreateRecordRequestPack(GOKZTopAPIRequest_PBDiff, GetClientUserId(client), GetClientUserId(client), mode, recordType, runTime, oldTime, oldPoints, hadBaseline, mapName, serial);
-	return SendRecordGETRequest(path, OnRecordHTTPComplete, pack);
+	return SendRecordGETRequest(path, OnRecordHTTPComplete, pack, true);
 }
 
 
@@ -214,49 +212,16 @@ void ReadRecordRequestPack(DataPack pack, GOKZTopAPIRequestType &requestType, in
 	pack.ReadString(mapName, mapNameLength);
 }
 
-bool SendRecordGETRequest(const char[] path, SteamWorksHTTPRequestCompleted callback, DataPack pack)
+bool SendRecordGETRequest(const char[] path, TopStatsCallback callback, DataPack pack, bool fresh = false)
 {
-	if (!BuildAPIURL(path, gC_RequestURLBuffer, sizeof(gC_RequestURLBuffer)))
-	{
-		delete pack;
-		return false;
-	}
-
-	Handle request = SteamWorks_CreateHTTPRequest(k_EHTTPMethodGET, gC_RequestURLBuffer);
-	if (request == null)
-	{
-		LogError("[gokz-top-core] Failed to create GET request for %s", path);
-		delete pack;
-		return false;
-	}
-
-	SteamWorks_SetHTTPRequestContextValue(request, pack);
-	SteamWorks_SetHTTPCallbacks(request, callback);
-	SteamWorks_SetHTTPRequestHeaderValue(request, "Accept", "application/json");
-	SteamWorks_SetHTTPRequestHeaderValue(request, "X-Request-Origin", "gokz-top-core/" ... GOKZ_TOP_VERSION);
-	SteamWorks_SetHTTPRequestHeaderValue(request, "User-Agent", GOKZ_TOP_USER_AGENT);
-	SteamWorks_SetHTTPRequestUserAgentInfo(request, GOKZ_TOP_USER_AGENT);
-	SteamWorks_SetHTTPRequestAbsoluteTimeoutMS(request, gCV_RequestTimeout.IntValue * 1000);
-	ApplyAuthHeaders(request);
-
-	if (gCV_Debug.BoolValue)
-	{
-		LogMessage("[gokz-top-core] GET %s", path);
-	}
-
-	if (!SteamWorks_SendHTTPRequest(request))
-	{
-		LogError("[gokz-top-core] Failed to send GET request for %s", path);
-		delete pack;
-		delete request;
-		return false;
-	}
-
-	return true;
+	if (QueueRead(path, GetMyHandle(), callback, pack, fresh)) return true;
+	delete pack;
+	return false;
 }
 
-public void OnRecordHTTPComplete(Handle request, bool failure, bool requestSuccessful, EHTTPStatusCode statusCode, DataPack pack)
+public void OnRecordHTTPComplete(const char[] body, int statusCode, any context)
 {
+	DataPack pack = view_as<DataPack>(context);
 	GOKZTopAPIRequestType requestType;
 	int userID;
 	int targetUserID;
@@ -285,14 +250,12 @@ public void OnRecordHTTPComplete(Handle request, bool failure, bool requestSucce
 		|| (diffRequest && !IsCurrentPBFinish(client, mode, recordType, serial)))
 	{
 		delete pack;
-		delete request;
 		return;
 	}
 
 	if (diffRequest) gPBFinish[client][mode * 2 + recordType].busy = false;
 
-	char body[GOKZ_TOP_MAX_BODY_LENGTH];
-	if (!IsHTTPResponseOK(failure, requestSuccessful, statusCode) || !ReadHTTPResponseBody(request, body, sizeof(body)))
+	if (statusCode != 200)
 	{
 		if (requestType == GOKZTopAPIRequest_NubWR)
 		{
@@ -312,7 +275,6 @@ public void OnRecordHTTPComplete(Handle request, bool failure, bool requestSucce
 		}
 
 		delete pack;
-		delete request;
 		return;
 	}
 
@@ -340,7 +302,6 @@ public void OnRecordHTTPComplete(Handle request, bool failure, bool requestSucce
 	}
 
 	delete pack;
-	delete request;
 }
 
 

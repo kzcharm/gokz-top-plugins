@@ -8,6 +8,7 @@
 #define OnAllPluginsLoaded Unused_OnAllPluginsLoaded
 #define OnPluginEnd Unused_OnPluginEnd
 #define OnMapStart Unused_OnMapStart
+#define OnConfigsExecuted Unused_OnConfigsExecuted
 #define OnMapEnd Unused_OnMapEnd
 #define OnClientConnected Unused_OnClientConnected
 #define OnClientPostAdminCheck Unused_OnClientPostAdminCheck

@@ -28,13 +28,13 @@ void BeginMapLoad()
 bool RequestLJRooms(int generation, const char[] mapName)
 {
 	char encodedMapName[PLATFORM_MAX_PATH * 3];
-	URLEncode(mapName, encodedMapName, sizeof(encodedMapName));
+	Room_URLEncode(mapName, encodedMapName, sizeof(encodedMapName));
 
 	char path[PLATFORM_MAX_PATH * 4];
 	FormatEx(path, sizeof(path), "/v1/maps/lj-rooms?map_name=%s", encodedMapName);
 
 	char url[512];
-	if (!BuildAPIURL(path, url, sizeof(url)))
+	if (!Room_BuildAPIURL(path, url, sizeof(url)))
 	{
 		return false;
 	}
@@ -141,7 +141,7 @@ public void OnLJRoomsHTTPComplete(
 	);
 }
 
-bool BuildAPIURL(const char[] path, char[] url, int maxLength)
+bool Room_BuildAPIURL(const char[] path, char[] url, int maxLength)
 {
 	char baseURL[256];
 	gCV_APIBaseURL.GetString(baseURL, sizeof(baseURL));
@@ -177,7 +177,7 @@ bool EndsWith(const char[] value, const char[] suffix)
 		&& StrEqual(value[valueLength - suffixLength], suffix, false);
 }
 
-void URLEncode(const char[] input, char[] output, int maxLength)
+void Room_URLEncode(const char[] input, char[] output, int maxLength)
 {
 	static const char hex[] = "0123456789ABCDEF";
 	int outputLength;

@@ -65,7 +65,7 @@ ConVar gCV_Hostname;
 ConVar gCV_HostPort;
 Handle gH_HeartbeatTimer;
 Handle gH_QueuedHeartbeatTimer;
-char gC_CurrentMap[PLATFORM_MAX_PATH];
+bool gMapActive;
 char gC_PublicIP[GOKZ_TOP_PUBLIC_IP_LENGTH];
 int gI_PublicIPLastRefresh;
 int gI_NextPublicIPRefreshAttemptAt;
@@ -88,7 +88,6 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int errMax)
 
 public void OnPluginStart()
 {
-	GetCurrentMap(gC_CurrentMap, sizeof(gC_CurrentMap));
 	FindRequiredConVars();
 	gStatusEnabled = CreateConVar("gokz_top_servers_enabled", "1", "Report server status while awake.");
 	CreateConVars();
@@ -127,10 +126,15 @@ public void OnPluginEnd()
 	delete gH_GlobalRefreshTimer;
 }
 
+public void OnMapEnd()
+{
+	gMapActive = false;
+	delete gH_QueuedHeartbeatTimer;
+}
+
 public void OnMapStart()
 {
-	GetCurrentMap(gC_CurrentMap, sizeof(gC_CurrentMap));
-
+	gMapActive = true;
 	for (int client = 1; client <= MaxClients; client++)
 	{
 		if (gB_ClientTracked[client])

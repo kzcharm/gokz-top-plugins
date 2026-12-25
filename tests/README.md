@@ -1,5 +1,18 @@
 # SourceMod regression probes
 
+## Server heartbeat authentication and map changes
+
+Compile `heartbeat_auth.sp` with the same include paths as `gokz-top-servers.sp`.
+Load it on an empty, Steam-connected csgotest instance with status reporting
+enabled. Compare the printed engine SteamID64 with the persistent game server
+account in `status`. Expect `[heartbeat-auth-test] PASS`, then unload and remove
+the probe. It captures outgoing JSON and warnings while simulating missing
+authentication, reconnects, map transitions and the 16,383-byte payload limit.
+
+For dual-AppID testing, confirm the validator is ready and the engine has
+assigned its persistent ID. Check the staging server feed across a map change
+and several heartbeat intervals for any return to the previous map.
+
 ## Web bridge SteamWorks transport
 
 Compile `web_bridge_http.sp` with the optional bridge's include paths. Run

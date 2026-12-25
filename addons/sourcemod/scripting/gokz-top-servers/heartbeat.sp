@@ -44,7 +44,16 @@ public Action Timer_SendQueuedHeartbeat(Handle timer)
 
 void SendServerHeartbeat()
 {
-	if (gStatusSleeping || !gStatusEnabled.BoolValue) return;
+	if (!gMapActive || gStatusSleeping || !gStatusEnabled.BoolValue) return;
+	// The engine owns the primary server identity, even with a second AppID session.
+	char serverSteamID[GOKZ_TOP_STEAMID64_LENGTH];
+	if (!SteamWorks_IsConnected() || !GOKZTop_GetServerSteamID(serverSteamID, sizeof(serverSteamID)))
+	{
+		return;
+	}
+
+	char currentMap[PLATFORM_MAX_PATH];
+	if (!GetCurrentMap(currentMap, sizeof(currentMap))) return;
 	TryRefreshPublicIPIfNeeded();
 	if (!HasFreshPublicIP())
 	{
@@ -66,12 +75,13 @@ void SendServerHeartbeat()
 	FormatLocalISOTime(observedAt, sizeof(observedAt));
 	gCV_Hostname.GetString(hostname, sizeof(hostname));
 	if (!BuildServerHeartbeatPayload(
+		serverSteamID,
+		currentMap,
 		hostname,
 		observedAt,
 		encoded,
 		sizeof(encoded)))
 	{
-		LogError("[gokz-top-servers] Server heartbeat payload exceeded %d bytes", sizeof(encoded) - 1);
 		return;
 	}
 	if (GetFeatureStatus(FeatureType_Native, "GOKZTop_GetRecordsStatus") == FeatureStatus_Available)
@@ -79,26 +89,17 @@ void SendServerHeartbeat()
 		char recordsStatus[512];
 		if (GOKZTop_GetRecordsStatus(recordsStatus, sizeof(recordsStatus)))
 		{
-			if (!AppendJSONString(encoded, sizeof(encoded) - 1, ",\"gokz_top_status\":")
-				|| !AppendJSONString(encoded, sizeof(encoded) - 1, recordsStatus)) return;
+			if (!AppendJSONString(encoded, sizeof(encoded), ",\"gokz_top_status\":")
+				|| !AppendJSONString(encoded, sizeof(encoded), recordsStatus)) return;
 		}
 	}
 	BuildGlobalStatusJSON(globalStatus, sizeof(globalStatus));
 	BuildServerPerformanceJSON(serverPerformance, sizeof(serverPerformance));
-	if (!AppendJSONString(encoded, sizeof(encoded) - 1, serverPerformance))
+	if (!AppendJSONString(encoded, sizeof(encoded), serverPerformance)
+		|| !AppendJSONString(encoded, sizeof(encoded), ",\"global_status\":")
+		|| !AppendJSONString(encoded, sizeof(encoded), globalStatus)
+		|| !AppendJSONString(encoded, sizeof(encoded), "}"))
 	{
-		LogError("[gokz-top-servers] Failed to append server performance payload");
-		return;
-	}
-	if (!AppendJSONString(encoded, sizeof(encoded) - 1, ",\"global_status\":"))
-	{
-		LogError("[gokz-top-servers] Failed to append global status payload");
-		return;
-	}
-	if (!AppendJSONString(encoded, sizeof(encoded) - 1, globalStatus)
-		|| !AppendJSONString(encoded, sizeof(encoded) - 1, "}"))
-	{
-		LogError("[gokz-top-servers] Global status payload exceeded heartbeat buffer");
 		return;
 	}
 
@@ -106,19 +107,19 @@ void SendServerHeartbeat()
 }
 
 bool BuildServerHeartbeatPayload(
+	const char[] serverSteamID,
+	const char[] currentMap,
 	const char[] hostname,
 	const char[] observedAt,
 	char[] buffer,
 	int maxLength)
 {
-	char serverSteamID[32];
-	if (!GOKZTop_GetServerSteamID(serverSteamID, sizeof(serverSteamID))) return false;
 	char escapedHostname[GOKZ_TOP_HOSTNAME_LENGTH * 6];
 	char escapedMap[PLATFORM_MAX_PATH * 6];
 	int playerCount = GetHeartbeatPlayerCount();
 	int maxPlayers = GetHeartbeatMaxPlayers();
 	EscapeJSONString(hostname, escapedHostname, sizeof(escapedHostname));
-	EscapeJSONString(gC_CurrentMap, escapedMap, sizeof(escapedMap));
+	EscapeJSONString(currentMap, escapedMap, sizeof(escapedMap));
 
 	Format(buffer, maxLength,
 		"{\"server_steamid64\":\"%s\",\"ip\":\"%s\",\"port\":%d,\"observed_at\":\"%s\",\"hostname\":\"%s\",\"map\":\"%s\",\"player_count\":%d,\"max_players\":%d,\"players\":[",
@@ -142,6 +143,7 @@ bool BuildServerHeartbeatPayload(
 		char playerJSON[768];
 		if (!BuildPlayerHeartbeatJSON(client, playerJSON, sizeof(playerJSON)))
 		{
+			LogError("[gokz-top-servers] Could not encode heartbeat player %d in %d bytes", client, sizeof(playerJSON));
 			return false;
 		}
 
@@ -155,7 +157,6 @@ bool BuildServerHeartbeatPayload(
 		}
 
 		first = false;
-		playerCount++;
 	}
 
 	if (!AppendJSONString(buffer, maxLength, "]"))
@@ -268,6 +269,7 @@ bool AppendJSONString(char[] buffer, int maxLength, const char[] suffix)
 {
 	if ((strlen(buffer) + strlen(suffix)) >= maxLength)
 	{
+		LogError("[gokz-top-servers] Server heartbeat payload exceeded %d bytes", maxLength - 1);
 		return false;
 	}
 

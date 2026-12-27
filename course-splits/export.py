@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import re
+import tempfile
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -86,6 +87,38 @@ def checksum(path, size):
     return digest.hexdigest()
 
 
+def publish(path, content):
+    """Keep the previous output intact until the new file is fully written."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
+    pending = Path(handle.name)
+    try:
+        with handle:
+            handle.write(content)
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+def export_hashes(args):
+    # A server can bootstrap an uncataloged map from the website using only its BSP.
+    names = [args.map] if args.map is not None else sorted(p.stem for p in args.maps.glob("*.bsp"))
+    require(names, f"no BSP files in {args.maps}")
+    for name in names:
+        require(re.fullmatch(r"[a-zA-Z0-9_!-]+", name), f"invalid map name {name!r}")
+
+    def metadata(name):
+        path = args.maps / (name + ".bsp")
+        size = positive(path.stat().st_size)
+        return f"{checksum(path, size)} {size}\n".encode("ascii")
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        lines = list(pool.map(metadata, names))
+    for name, line in zip(names, lines):
+        publish(args.output / (name + ".sha256"), line)
+    print(f"Exported {len(names)} BSP hashes to {args.output.resolve()}")
+
+
 def export(routes, args):
     versions = {}
     for pair in args.marker_version:
@@ -102,24 +135,37 @@ def export(routes, args):
     # Prepare the complete batch first. A wrong map must not publish half a set.
     with ThreadPoolExecutor(max_workers=4) as pool:
         hashes = list(pool.map(lambda job: checksum(job[1], job[2]), jobs))
-    args.output.mkdir(parents=True, exist_ok=True)
+    records = []
     for (name, _, size, payload), digest in zip(jobs, hashes):
         fields = f"{digest} {size} {args.mode} {args.revision} {args.timing_version}"
         identity = f"gokz-top-splits {name} 0 {fields}\n".encode("ascii") + payload
         layout = layout_id(args.epoch_ms, identity)
-        header = f"{layout} {fields} {int(not args.disabled)}\n".encode("ascii")
-        target = args.output / f"{name}.json"
-        pending = target.with_suffix(".json.tmp")
-        pending.write_bytes(header + payload + b"\n")
-        pending.replace(target)
-    print(f"Exported {len(jobs)} layouts to {args.output.resolve()}")
+        if args.site_json:
+            records.append({
+                "id": str(layout), "map": name, "course": 0, "bsp_sha256": digest,
+                "bsp_size": size, "mode": args.mode, "revision": args.revision,
+                "timing_version": args.timing_version, "is_enabled": not args.disabled,
+                "definition": json.loads(payload),
+            })
+        else:
+            header = f"{layout} {fields} {int(not args.disabled)}\n".encode("ascii")
+            publish(args.output / f"{name}.json", header + payload + b"\n")
+    if args.site_json:
+        body = json.dumps({"data": records}, separators=(",", ":"), allow_nan=False)
+        publish(args.site_json, body.encode("utf-8"))
+    print(f"Exported {len(jobs)} layouts to {(args.site_json or args.output).resolve()}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("maps", type=Path, help="directory containing the compiled .bsp files")
-    parser.add_argument("--map", help="export one map by name instead of the full catalog")
+    parser.add_argument("--map", help="export one map by name")
     parser.add_argument("-o", "--output", type=Path, default=EXPORTS, help="default .local/exports")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--site-json", type=Path, metavar="PATH",
+                        help="write one website import file instead of server seeds")
+    output.add_argument("--hash-only", action="store_true",
+                        help="write .sha256 metadata for local BSPs without using the catalog")
     parser.add_argument("--mode", type=int, default=-1, choices=(-1, 0, 1, 2, 3),
                         help="GOKZ mode, or -1 to share the layout across modes")
     parser.add_argument("--revision", type=positive, default=1)
@@ -133,8 +179,11 @@ def main():
     try:
         require(0 <= args.epoch_ms < 2**48, "release timestamp exceeds the UUIDv7 range")
         require(args.map or not args.marker_version, "--marker-version requires --map")
+        if args.hash_only:
+            export_hashes(args)
+            return
         routes = load_catalog()
-        if args.map:
+        if args.map is not None:
             routes = [r for r in routes if r["map"] == args.map]
             require(routes, f"unknown map {args.map}")
         export(routes, args)

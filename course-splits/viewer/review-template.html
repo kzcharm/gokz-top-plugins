@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GOKZ · Course review</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:dark;--base:#0f1114;--side:#15171a;--elev:#24272c;--fg:#f6f7f8;--dim:#a2a7b0;--muted:#878f9a;--line:#2b2e33;--accent:#5de7ca;--mono:Consolas,ui-monospace,monospace;font:14px/1.35 "Segoe UI",Arial,sans-serif;color:var(--fg);background:var(--base);font-variant-numeric:tabular-nums}
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:#373b42 transparent}
+body,p,h1,h2,h3{margin:0}
+button,select,input{font:inherit;color:inherit;border:none;border-radius:6px;background:none}
+button,select{cursor:pointer;transition:background .12s,color .12s}
+button{display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;min-height:34px;padding:0 10px;font-weight:550}
+button:not(:disabled):hover{background-color:#2b3036;color:#fff}
+button:disabled{opacity:.35;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+[hidden]{display:none!important}
+svg.icon{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.iconButton{width:36px;height:36px;padding:0}
+.small{font-size:12px;color:var(--dim)}
+.upper{font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase}
+.mono{font:13px var(--mono)}
+.flex,.spread{display:flex;align-items:center;gap:10px}
+.spread{justify-content:space-between}
+aside{position:fixed;inset:0 auto 0 0;width:263px;display:flex;flex-direction:column;background:var(--side);border-right:1px solid var(--line);z-index:5}
+.brand{height:74px;padding:0 20px;gap:9px;flex-shrink:0}
+.brand strong{font:italic 950 20px Arial;letter-spacing:-.7px}
+.brand .logotype{width:29px;height:24px;color:var(--accent)}
+.brand span{margin-left:4px;padding-left:13px;border-left:1px solid #44484f;font-weight:500;letter-spacing:-.1px;color:#c2c7ce}
+.search{margin:0 15px 12px;border:1px solid #33373b;background:#101215;border-radius:7px;padding:0 9px 0 12px;gap:8px;color:var(--dim)}
+.search:focus-within{border-color:var(--accent)}
+.search svg{width:16px;height:16px}
+#search{width:100%;height:37px;min-width:0;padding:0;font-size:13px;outline:none;color:var(--fg)}
+#search::placeholder{color:var(--muted)}
+kbd{font:11px var(--mono);color:#bec4ce;display:inline-grid;place-items:center;min-width:19px;height:19px;padding:0 4px;background:#1d2125;border:1px solid #34383e;border-radius:4px}
+#library{min-height:0;flex:1;overflow:auto;padding:0 10px 24px;overscroll-behavior:contain}
+.group{margin:16px 10px 7px;display:flex;align-items:center;gap:10px;color:var(--muted);font-size:10.5px}
+.group::after{content:"";height:1px;flex:1;background:var(--line)}
+.map{position:relative;width:100%;min-height:37px;justify-content:space-between;padding:0 11px;font-size:13.5px;font-weight:500;margin:1px 0;color:#d0d4da;gap:5px;text-align:left}
+.map span{white-space:normal;overflow-wrap:anywhere}
+.map small{color:var(--muted);font:12px var(--mono);text-align:right}
+.map.chosen,.map.chosen:hover{color:var(--accent);background:#1f3633;font-weight:600}
+.map.chosen small{color:inherit;font-weight:bold}
+.map.chosen:before{content:"";height:17px;width:3px;border-radius:0 2px 2px 0;position:absolute;left:0;background:var(--accent)}
+.dot{height:6px;width:6px;border-radius:50%;background:#ffbc5a;display:inline-block;margin:0 7px 2px 0}
+#totals{padding:9px 17px 0;color:var(--muted);font-size:12px}
+#footer{border-top:1px solid var(--line);padding:10px}
+#listBtn{width:100%;justify-content:start;padding:0 10px;height:38px;color:#c9cdd4;font-size:13px}
+#listBtn[aria-pressed=true]{background:var(--elev);color:#ffcb82}
+#totalFlags{margin-left:auto;font:12px var(--mono)}
+#copyFlags{width:100%;background:#262a2e}
+.empty{color:var(--dim);padding:16px 10px;line-height:1.65;font-size:13px}
+main{margin-left:263px;padding:0 clamp(16px,2.25vw,48px);min-height:100dvh;display:flex;align-items:center;justify-content:center}
+article{width:min(100%,max(770px,calc((100dvh - 181px - clamp(63px,6.01vw,97px)) * 1.72414)));padding:10px 0 14px;min-width:0}
+.top{margin-bottom:17px;min-height:46px}
+.heading{gap:12px;min-width:0}
+h1{font-size:clamp(20px,1.9vw,29px);font-weight:650;letter-spacing:-.85px;overflow-wrap:anywhere}
+#mode{font:bold 12px var(--mono);background:#282b31;padding:4px 7px;border-radius:4px;color:#d1d6dc}
+#course{font-size:13px;color:var(--dim)}
+.switch{gap:3px;background:#1a1d21;border:1px solid var(--line);padding:3px;border-radius:9px}
+.switch button{font-size:13px;min-height:32px;color:#acb3bc;padding:0 13px;gap:7px}
+.switch button svg{width:17px;height:17px}
+.switch button[aria-pressed=true]{background:#343941;color:white;box-shadow:0 1px 3px #0004}
+#flag{height:39px;width:39px;border:1px solid #363a40}
+#flag[aria-pressed=true]{color:#ffbf62;border-color:#976d32;background:#332818}
+#flag[aria-pressed=true] svg{fill:#ffbf62}
+#scene{position:relative;isolation:isolate;width:100%;aspect-ratio:1200/696;overflow:hidden;border-radius:11px;background:#202328;--type:#68e0ea}
+#frame,#marking,#photo{display:block;position:absolute;inset:0;width:100%;height:100%}
+#photo{object-fit:contain}
+#marking{overflow:hidden}
+#frame::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to top,#080b10e8 0%,#080b106b 11%,transparent 24%)}
+#tools{position:absolute;inset:16px 16px auto;pointer-events:none}
+#tools button{pointer-events:auto;background:#11141bdd;box-shadow:0 1px 3px #0003;border:1px solid #ffffff20;backdrop-filter:blur(8px);color:#fff;font-size:13px}
+#tools button:hover{background:#242933}
+#tools button[aria-pressed=false]{background:#11141ca6;color:#d5d7dd;text-decoration:line-through}
+#tools button[aria-pressed=false] svg{color:#babec6}
+#marker svg{color:var(--type)}
+#tools .flex{gap:6px}
+#caption{position:absolute;bottom:0;left:0;right:0;padding:0 25px 22px;gap:14px;align-items:end;text-shadow:0 1px 5px #0009;pointer-events:none}
+#type{color:var(--type);gap:7px;letter-spacing:1.65px}
+#type svg{width:15px;height:15px;stroke-width:2.2}
+h2{font-size:clamp(21px,1.8vw,30px);letter-spacing:-.55px;line-height:1.1;margin-top:6px;font-weight:600}
+.stats{gap:clamp(19px,2.2vw,40px);flex-shrink:0;margin-bottom:1px}
+.stats div{display:grid;gap:4px;text-align:right}
+.stats span{color:#e2e4e6;font-size:12px;font-weight:500}
+.stats strong{font-weight:520;font-size:clamp(17px,1.4vw,23px);line-height:1.12;letter-spacing:-.35px}
+#cut{color:#fff;background:#14181cd9;border-radius:4px;padding:4px 8px;position:absolute;right:17px;top:65px;font-size:11px}
+.toolbar{margin:11px 0 12px}
+#jumpwrap{position:relative;display:flex;align-items:center;gap:7px;font-size:16px;font-weight:600;padding:5px 5px 5px 0;white-space:nowrap}
+#jumpwrap b{font-weight:650}
+#jumpwrap span{color:var(--dim);font-weight:400}
+#jumpwrap svg{width:16px;height:16px;margin-left:2px;color:var(--dim)}
+#jumpwrap:focus-within,#jumpwrap:hover b{color:var(--accent)}
+#jump{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+#jump option{color:#fff;background:#22262a}
+#cmd{color:var(--dim);min-height:28px;gap:6px}
+#cmd svg{width:14px;height:14px}
+#cmd:hover{color:var(--fg)}
+.arrows{gap:7px}
+.arrows button{height:34px;min-height:34px;width:43px;border:1px solid #353a41;background:#1a1d22}
+.arrows button:hover{border-color:#505862}
+#strip{display:flex;gap:10px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;padding:1px 0 5px;scrollbar-width:thin;scrollbar-color:#444951 transparent}
+.thumb{position:relative;overflow:hidden;flex:0 0 clamp(108px,10.3vw,166px);aspect-ratio:1200/696;min-height:0;scroll-snap-align:start;padding:0;border-radius:7px;background:#1a1f26;isolation:isolate}
+.thumb img,.thumb svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.thumb img{opacity:.8}
+.thumb:hover img,.thumb[aria-current] img{opacity:1}
+.thumb:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#080b10dc,transparent 58%);border-radius:7px;box-shadow:inset 0 0 0 1px #ffffff18}
+.thumb[aria-current]:after{box-shadow:inset 0 0 0 2px var(--accent),inset 0 0 0 4px #071613bb}
+.thumb span{position:absolute;bottom:7px;left:10px;right:10px;display:flex;align-items:baseline;justify-content:space-between;font:600 14px var(--mono);text-shadow:0 1px 2px #000;z-index:1}
+.thumb small{font:11px var(--mono);color:#eee}
+.thumb[aria-current] span{color:var(--accent)}
+.thumb i{position:absolute;top:8px;right:9px;box-shadow:0 0 0 2px #12151cb0;margin:0;width:8px;height:8px}
+#keys{margin-top:11px;color:var(--muted);font-size:12px}
+#keys .flex{gap:6px}
+#keys .flex+.flex{margin-left:10px}
+#keys .mono{font-size:11px;letter-spacing:.25px}
+#notice{position:fixed;bottom:23px;left:50%;transform:translateX(-50%);background:var(--fg);border-radius:6px;color:#141619;font-weight:600;padding:10px 18px;font-size:13px;z-index:10;box-shadow:0 5px 15px #0004}
+#openMaps,#closeMaps,#shade{display:none}
+body.focus aside,body.focus .top,body.focus #strip,body.focus #keys,body.focus .toolbar,body.focus #shade{display:none}
+body.focus main{margin:0;padding:0}
+body.focus article{width:min(100%,172.414dvh);padding:0}
+body.focus #scene{border-radius:0}
+.focusOnly{display:none}
+body.focus .focusOnly{display:flex;position:absolute;bottom:50%;transform:translateY(50%);background:#10141bad;min-height:45px;padding:6px}
+#backZoom{left:10px}
+#nextZoom{right:10px}
+@media(min-width:861px) and (max-height:820px){
+ article{width:min(100%,max(700px,calc((100dvh - 198px) * 1.72414)));padding:7px 0}
+ #keys{display:none}
+ .toolbar{margin:7px 0}
+ .top{margin-bottom:10px}
+ .thumb{flex-basis:118px}
+}
+@media(max-width:1130px){#course,#keys .mono{display:none}.stats{gap:17px}#caption{padding:0 17px 17px}.switch button{padding:0 8px}#keys .flex+.flex{margin-left:2px}}
+@media(max-width:860px){
+ aside{display:none;width:min(315px,91vw)}
+ body.browse aside{display:flex}
+ body.browse #shade{display:block;position:fixed;inset:0;z-index:4;background:#0009}
+ #openMaps,#closeMaps{display:inline-flex}
+ #closeMaps{margin-left:auto}
+ #openMaps{background:#21252a}
+ #search{font-size:16px;height:42px}
+ .map{min-height:42px}
+ main{margin:0;padding:0 14px;min-height:auto}
+ article{width:100%;padding-top:12px}
+ #keys{display:none}
+ #caption{padding:0 16px 15px}
+}
+@media(max-width:690px){
+ .top{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin:0 0 12px}
+ .heading{gap:9px}
+ h1{font-size:20px;flex:1}
+ .controls{justify-content:space-between}
+ .switch button{min-height:36px;font-size:12px;gap:5px}
+ #scene{aspect-ratio:auto;background:transparent;overflow:visible}
+ #frame{position:relative;aspect-ratio:1200/696;border-radius:7px;overflow:hidden}
+ #frame::after{display:none}
+ #tools{inset:7px 7px auto}
+ #tools button{font-size:11px;min-height:30px;height:30px;gap:5px;padding:0 7px}
+ #tools button.iconButton{width:30px}
+ #tools svg{width:15px;height:15px}
+ #cut{top:42px;right:8px;font-size:10px}
+ #caption{display:grid;grid-template-columns:minmax(0,1fr);position:static;padding:14px 0 13px;gap:13px;text-shadow:none;border-bottom:1px solid var(--line)}
+ .stats{justify-content:space-between}
+ .stats div{text-align:left}
+ .stats span{color:#aaafb8}
+ .stats strong{font-size:17px}
+ h2{margin-top:5px}
+ #type{font-size:10px}
+ #cmd{font-size:11px;padding:0 5px}
+ .toolbar{margin:9px 0}
+ #jumpwrap{font-size:14px;gap:5px}
+ .toolbar .flex{gap:5px}
+ .arrows button{width:35px}
+ .thumb{flex-basis:115px}
+ #strip{gap:7px}
+ body.focus #caption{display:none}
+ body.focus main{min-height:100dvh}
+}
+@media(max-width:375px){#cmd{display:none}.switch button{padding:0 7px}main{padding:0 9px}}
+@media(max-width:400px){#tools .flex{gap:3px}#tools button:not(.iconButton){padding:0 4px}#tools{gap:4px}#compare{max-width:130px}}
+article{width:min(100%,max(700px,calc((100dvh - 284px - clamp(63px,6.01vw,97px)) * 1.72414)))}
+#units{display:flex;gap:6px;overflow-x:auto;padding:0 0 6px}
+#units button{min-width:158px;flex:1 0 0;display:flex;flex-direction:column;justify-content:flex-start;align-items:flex-start;gap:4px;padding:8px 11px;border:1px solid var(--line);font-size:13px;background:#1a1d22;color:#e3e6e9;text-align:left}
+#units .endName{width:100%;line-height:1.28;white-space:normal;overflow-wrap:anywhere}
+#units .timeRow{display:flex;width:100%;align-items:center;justify-content:space-between;font:12px var(--mono);color:var(--dim)}
+#units button[aria-pressed=true] b{color:var(--accent)}
+#units small{font:12px var(--mono);color:var(--dim)}
+#why{color:var(--accent);font-size:12px;min-height:24px;padding:0 2px}
+#whyText{font-size:13px;line-height:1.45;color:#d6dde1;margin:0 0 10px}
+body.showRoute #why,body.showRoute #whyText,body.focus #whyText{display:none}
+body:not(.showRoute) #legend{display:none}
+#units button[aria-pressed=true]{color:var(--accent);border-color:#3a826f;background:#1b3330}
+#units button[aria-pressed=true] small{color:#d9fff3}
+#units button:hover{background:#363941}
+.barTitle{display:flex;justify-content:space-between;margin:13px 0 8px;align-items:center;color:var(--dim);gap:10px;font-size:12px}
+#legend{font-size:12px;color:#c4cbd0;text-align:right}
+#boundary{display:inline-flex;color:var(--accent);font-weight:550;font-size:12px}
+#frame.inRoute::after{display:none}
+#drawing{height:100%;width:100%;display:block;touch-action:none;cursor:grab;background:radial-gradient(ellipse at center,#1d282e,#12161b)}
+#drawing:active{cursor:grabbing}
+#routeTools{position:absolute;inset:auto 15px 12px;display:flex;gap:9px;align-items:center;color:#fff;font-size:12px}
+#routeTools button{background:#292f37;min-width:32px;padding:4px 8px}
+#routeTools input{width:0;flex:1;accent-color:var(--accent);cursor:pointer}
+#routeTools output{width:84px;font:13px var(--mono);text-align:right}
+#routeTools #playSection{min-width:92px;background:#1c5145;color:#effff9}
+#routeTools #speed{min-width:42px}
+#routeRange{color:var(--accent);font-variant-numeric:tabular-nums}
+#routeInfo{font-size:13px;color:#cbced3;line-height:1.55;border-left:2px solid #48545a;padding-left:13px;margin-top:12px}
+#routeInfo strong{font-weight:600;color:var(--fg)}
+#routeInfo p{margin-top:5px}
+#routeHint{color:var(--muted);font-size:12px}
+#compare[aria-pressed=true]{color:#ffb36b;border-color:#ffc184ab}
+.thumb em{position:absolute;top:6px;left:8px;font:600 10px var(--mono);letter-spacing:.3px;background:#10181dea;color:#65f9d6;border-radius:4px;padding:2px 4px;z-index:1}
+#keys{margin-top:5px}
+.top{margin-bottom:10px}
+.toolbar{margin:5px 0 8px}
+body.focus .barTitle,body.focus #units,body.focus #routeInfo{display:none}
+body.showRoute .stats,body.showRoute #caption,body.showRoute #marker,body.showRoute #trail,body.showRoute #cut,body.showRoute #marking,body.showRoute #strip,body.showRoute #keys{display:none}
+@media(max-height:820px) and (min-width:861px){article{width:min(100%,max(700px,calc((100dvh - 300px)*1.72414)))}}
+@media(max-width:1210px){#course{display:none}.switch button{padding:0 8px}}
+@media(max-width:1000px){.switch button svg{display:none}.heading{gap:7px}.switch button{padding:0 7px}}
+@media(max-width:860px){article{width:100%}}
+@media(max-width:690px){
+ #boundary{font-size:11px}
+ #routeTools{inset:auto 6px 5px;gap:4px}
+ #routeTools button{min-width:25px;min-height:25px;height:25px;padding:0 5px;font-size:11px}
+ #routeTools output{width:63px;font-size:11px}
+ #routeTools #playSection{min-width:64px}
+ #routeTools #speed{min-width:32px}
+ #legend{font-size:11px}
+ #jumpwrap{font-size:13px}
+ .barTitle{align-items:baseline}
+ #type{letter-spacing:1px}
+ #routeInfo{font-size:12px}
+}
+@media(max-width:450px){.toolbar{flex-wrap:wrap}.toolbar>div:first-child{flex-wrap:wrap;flex:1}#jumpwrap{padding-right:0}#boundary{max-width:76px}#legend{max-width:58%}}
+#filters{display:grid;grid-template-columns:84px minmax(0,1fr);margin:0 15px;gap:6px}
+#filters[hidden]{display:none}
+#filters select{color:#d5d9de;background-color:#24272c;border:1px solid #33373b;font:12px "Segoe UI",sans-serif;border-radius:6px;padding:6px 4px;min-width:0}
+#filters select:focus{outline:1px solid var(--accent)}
+body.showRoute #coverage,#coverage:empty{display:none}
+#coverage{margin-left:auto;color:#b1c2cd}
+#coverage.partial{color:#ffd17a}
+@media(max-width:720px){body:not(.showRoute) .barTitle{flex-wrap:wrap;row-gap:2px}#coverage{width:100%;order:3;margin:0}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+<defs>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+<symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4q3-3 7-1t7 0v11q-3 2-7 0t-7 1"/></symbol>
+<symbol id="i-box" viewBox="0 0 24 24"><path d="m12 2 10 5v10l-10 5-10-5V7zM2 7l10 5 10-5M12 12v10"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3.3"/></symbol>
+<symbol id="i-gate" viewBox="0 0 24 24"><path d="M4 20V4h16v16M7 17h10M12 13V6m-3 3 3-3 3 3"/></symbol>
+<symbol id="i-entry" viewBox="0 0 24 24"><path d="M3 12h13m-5-5 5 5-5 5M16 3h5v18h-5"/></symbol>
+<symbol id="i-surface" viewBox="0 0 24 24"><path d="m2 12 10-6 10 6-10 6Z"/></symbol>
+<symbol id="i-path" viewBox="0 0 24 24"><path d="M3 19C5 6 18 21 19 5m-6 4 6-4 3 6"/><circle cx="3" cy="19" r="1.5"/></symbol>
+<symbol id="i-zoom" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></symbol>
+<symbol id="i-next" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16H3V3h13v1"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></symbol>
+</defs>
+</svg>
+<div id="shade"></div>
+<aside aria-label="Map library">
+ <div class="brand flex"><svg class="logotype" viewBox="0 0 34 24" fill="currentColor" aria-hidden="true"><path d="M0 22 10 2h7L7 22zm10 0L20 2h7L17 22zm10 0 6-12h7l-6 12z"/></svg><strong>GOKZ</strong><span>Split review</span><button class="iconButton" id="closeMaps" aria-label="Close maps" data-icon="close"></button></div>
+ <label class="search flex"><span data-icon="search"></span><input id="search" type="search" aria-label="Search maps" autocomplete="off" placeholder="Search maps"><kbd>/</kbd></label>
+ <div id="filters">
+  <select id="tierFilter" aria-label="Tier">
+   <option value="">All tiers</option>
+  </select>
+  <select id="reviewFilter" aria-label="Review filter">
+   <option value="">All maps</option>
+   <option value="featured">Beginner &amp; Gold</option>
+   <option value="curated">Original 35</option>
+   <option value="draft">New drafts</option>
+   <option value="check">Check route</option>
+   <option value="allhit">All runs match</option>
+   <option value="single">Single source</option>
+   <option value="compare">Compare routes</option>
+   <option value="free">Free order</option>
+   <option value="short">1–2 sections</option>
+   <option value="long">11+ sections</option>
+  </select>
+ </div>
+ <div id="totals" class="spread"></div>
+ <div id="library"></div>
+ <div id="footer"><button id="copyFlags" hidden data-icon="copy">Copy review list</button><button id="listBtn" aria-pressed="false" data-icon="flag"><span>Flagged splits</span><span id="totalFlags"></span></button></div>
+</aside>
+<main>
+ <article>
+  <div class="top spread">
+   <div class="heading flex"><button class="iconButton" id="openMaps" data-icon="menu" aria-label="Browse maps"></button><h1 id="name"></h1><span id="mode"></span><span id="course">Main course</span></div>
+   <div class="controls flex">
+    <div class="switch flex" role="group" aria-label="Camera"><button id="overview" aria-pressed="true" data-icon="box">Overview</button><button id="player" aria-pressed="false" data-icon="eye" title="See the second camera angle">Angle 2</button><button id="route" aria-pressed="false" data-icon="path" title="Explore the recorded route (T)">Route</button></div>
+    <button class="iconButton" id="flag" aria-label="Flag checkpoint" data-icon="flag" title="Flag for review (F)"></button>
+   </div>
+  </div>
+  <section id="scene" aria-label="Split location">
+   <div id="frame">
+    <img id="photo" width="1200" height="696" alt="">
+    <svg id="marking" viewBox="0 0 1200 696" aria-hidden="true"></svg>
+    <canvas id="drawing" hidden aria-label="Rotatable replay path through the map"></canvas>
+   </div>
+   <div class="spread" id="tools">
+    <div class="flex">
+     <button hidden id="compare" aria-pressed="true"></button>
+    <button hidden id="isolate">Fit split</button>
+    <button hidden id="recenter" title="Reset view">Reset</button>
+     <button id="marker" aria-pressed="true" title="Toggle split boundary (M)"><span id="symbol"></span>Marker</button>
+     <button id="trail" aria-pressed="true" data-icon="path" title="Toggle replay trace (R)">Replay path</button>
+    </div>
+    <button class="iconButton" id="zoom" aria-label="Expand view" title="Expand view (Z)" data-icon="zoom"></button>
+   </div>
+   <span id="cut" hidden>Cutaway</span>
+   <div id="caption" class="spread" aria-live="polite">
+    <div><div class="upper flex" id="type"></div><h2 id="landmark"></h2></div>
+    <div class="stats flex" title="Times from a synthetic, unranked replay at 128 ticks per second">
+     <div><span>Section</span><strong id="sectionTime"></strong></div>
+     <div><span>At split</span><strong id="elapsed"></strong></div>
+     <div><span>Finish</span><strong id="finish"></strong></div>
+    </div>
+   </div>
+   <div id="routeTools" hidden><button id="playSection">Play split</button><button id="speed" title="Change playback speed">4×</button><button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button><input id="scrub" aria-label="Position in the replay" type="range" min="0" step="1"><output id="at"></output></div>
+   <button id="backZoom" class="focusOnly" aria-label="Previous checkpoint" data-icon="back"></button><button id="nextZoom" class="focusOnly" aria-label="Next checkpoint" data-icon="next"></button>
+  </section>
+  <div class="barTitle"><span id="sectionCount" class="upper"></span><span id="coverage"></span><button id="why" aria-controls="whyText" aria-expanded="false">Why these splits?</button><span id="legend"></span></div>
+  <p id="whyText" hidden></p>
+  <div id="units" role="group" aria-label="Timed splits by end landmark"></div>
+  <div class="toolbar spread">
+   <div class="flex"><label id="jumpwrap"><b id="current"></b><span id="count"></span><span data-icon="down"></span><select id="jump" aria-label="Jump to checkpoint"></select></label><span id="boundary"></span></div>
+   <div class="arrows flex"><button id="prev" title="Previous checkpoint (←)" aria-label="Previous checkpoint" data-icon="back"></button><button id="next" title="Next checkpoint (→)" aria-label="Next checkpoint" data-icon="next"></button></div>
+  </div>
+  <nav id="strip" aria-label="Checkpoint thumbnails"></nav>
+  <section id="routeInfo" hidden><strong id="routeTitle"></strong><p id="routeRange"></p><p id="routeNote"></p><p id="routeHint">The bright line shows the selected split. Drag to rotate, Shift-drag to pan and scroll to zoom. Select a dot to inspect a checkpoint. Gaps show teleports and other abrupt moves.</p></section>
+  <div class="spread" id="keys"><div class="flex"><span class="flex" title="Previous and next map in this list"><kbd>K</kbd><kbd>J</kbd> Maps</span><span class="flex"><kbd>[</kbd><kbd>]</kbd> Splits</span><span class="flex"><kbd>←</kbd><kbd>→</kbd> Checkpoints</span><span class="flex"><kbd>V</kbd> Camera</span><span class="flex"><kbd>T</kbd> Route</span><span class="flex"><kbd>F</kbd> Flag</span></div><span class="mono" id="reference"></span></div>
+ </article>
+</main>
+<div id="notice" role="status" hidden></div>
+<script id="catalog" type="application/json"><!--CATALOG--></script>
+<script>
+<!--LOGIC-->
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+# Offline inputs, generated previews, exports and local environments
+/.local/
+/.venv/
+__pycache__/
+
+# Keep game and recording assets local even if copied beside the tools.
+*.bsp
+*.replay
+*.cutmeta
+*.zip
+/all-maps/

@@ -1,5 +1,6 @@
 void ResetMapReviewState()
 {
+	gSummarySerial++;
 	gI_CurrentMapID = 0;
 	gB_CurrentMapInfoFetched = false;
 	gB_CurrentMapInfoInFlight = false;
@@ -26,13 +27,13 @@ void ResetClientReviewState(int client)
 	gB_CaptureComment[client] = false;
 	gB_MenuPending[client] = false;
 	gB_SubmitInFlight[client] = false;
-	gI_SubmitPendingFlags[client] = 0;
+	gB_SubmitQueued[client] = false;
 	gB_ReopenMenuAfterSubmit[client] = false;
 	gB_JoinSummaryPrinted[client] = false;
 	gB_SubmitPendingAfterMapInfo[client] = false;
 
 	gB_MyReviewFetched[client] = false;
-	gF_LastMyReviewFetchAt[client] = 0.0;
+	gI_ReviewRevision[client]++;
 
 	for (int aspect = 0; aspect < REVIEW_ASPECT_COUNT; aspect++)
 	{
@@ -48,6 +49,9 @@ void ResetClientReviewState(int client)
 
 void PrepareDraftFromCurrentReview(int client)
 {
+	// A second edit builds on the pending submission, including any comment.
+	if (gB_SubmitInFlight[client] || gB_SubmitPendingAfterMapInfo[client]) return;
+
 	for (int aspect = 0; aspect < REVIEW_ASPECT_COUNT; aspect++)
 	{
 		gI_DraftRating[client][aspect] = gI_MyRating[client][aspect];

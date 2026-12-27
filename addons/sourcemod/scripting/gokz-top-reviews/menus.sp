@@ -199,11 +199,11 @@ void FetchComments(int client)
 	char mapEncoded[PLATFORM_MAX_PATH * 3];
 	URLEncode(gC_CurrentMapName, mapEncoded, sizeof(mapEncoded));
 
-	char query[512];
-	Format(query, sizeof(query), "map_name=%s&with_comments_only=true&limit=10&offset=0", mapEncoded);
+	char path[sizeof(mapEncoded) + 96];
+	FormatEx(path, sizeof(path), "/v1/maps/reviews?map_name=%s&with_comments_only=true&limit=10&offset=0", mapEncoded);
 
-	char url[1024];
-	if (!BuildAPIURL(url, sizeof(url), "/v1/maps/reviews", query))
+	char url[sizeof(path) + 512];
+	if (!BuildAPIURL(url, sizeof(url), path))
 	{
 		ReviewLog("event=fetch_comments_aborted client=%d reason=missing_base_url", client);
 		ReviewPrintToChat(client, "%t", "Reviews Error - BaseUrlMissing");
@@ -214,7 +214,7 @@ void FetchComments(int client)
 	ReviewLog("event=fetch_comments client=%d url=%s", client, url);
 
 	Handle request = CreateAPIRequest(k_EHTTPMethodGET, url);
-	if (request == INVALID_HANDLE || !DispatchRequest(request, GetClientUserId(client), ReviewRequestType_Comments))
+	if (request == INVALID_HANDLE || !DispatchRequest(request, client, ReviewRequestType_Comments))
 	{
 		if (request != INVALID_HANDLE)
 		{

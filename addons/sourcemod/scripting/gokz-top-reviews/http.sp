@@ -7,8 +7,8 @@ void FindSharedConVars()
 
 void ReviewLog(const char[] fmt, any ...)
 {
-	ConVar debug = FindConVar("gokz_top_debug");
-	if (debug == null || !debug.BoolValue) return;
+	ConVar debugMode = FindConVar("gokz_top_debug");
+	if (debugMode == null || !debugMode.BoolValue) return;
 	char buffer[512];
 	VFormat(buffer, sizeof(buffer), fmt, 2);
 	LogMessage("[gokz-top-reviews] %s", buffer);
@@ -19,11 +19,6 @@ void GetReviewRequestTypeLabel(int type, char[] out, int maxlen)
 {
 	switch (type)
 	{
-		case ReviewRequestType_MapInfo:
-		{
-			strcopy(out, maxlen, "map_info");
-			return;
-		}
 		case ReviewRequestType_MyReview:
 		{
 			strcopy(out, maxlen, "my_review");
@@ -44,7 +39,7 @@ void GetReviewRequestTypeLabel(int type, char[] out, int maxlen)
 	strcopy(out, maxlen, "unknown");
 }
 
-bool BuildAPIURL(char[] out, int maxlen, const char[] path, const char[] query = "")
+bool BuildAPIURL(char[] out, int maxlen, const char[] path)
 {
 	out[0] = '\0';
 
@@ -53,35 +48,9 @@ bool BuildAPIURL(char[] out, int maxlen, const char[] path, const char[] query =
 		return false;
 	}
 
-	char base[256];
+	char base[512];
 	gCV_APIBaseURL.GetString(base, sizeof(base));
-	TrimString(base);
-	TrimTrailingSlash(base);
-	if (base[0] == '\0')
-	{
-		return false;
-	}
-
-	bool baseHasV1 = EndsWithIgnoreCase(base, "/v1");
-	bool baseHasApiV1 = EndsWithIgnoreCase(base, "/api/v1");
-
-	char suffix[256];
-	strcopy(suffix, sizeof(suffix), path);
-	if ((baseHasV1 || baseHasApiV1) && StrContains(path, "/v1/", false) == 0)
-	{
-		strcopy(suffix, sizeof(suffix), path[3]);
-	}
-
-	if (query[0] != '\0')
-	{
-		Format(out, maxlen, "%s%s?%s", base, suffix, query);
-	}
-	else
-	{
-		Format(out, maxlen, "%s%s", base, suffix);
-	}
-
-	return true;
+	return GOKZTop_BuildAPIURL(base, path, out, maxlen);
 }
 
 Handle CreateAPIRequest(EHTTPMethod method, const char[] url, const char[] jsonBody = "")
@@ -114,16 +83,31 @@ Handle CreateAPIRequest(EHTTPMethod method, const char[] url, const char[] jsonB
 	return request;
 }
 
-bool DispatchRequest(Handle request, int userId, int type, int flags = 0)
+bool DispatchRequest(Handle request, int client, int type, int flags = 0)
 {
-	if (request == INVALID_HANDLE)
+	DataPack context = new DataPack();
+	context.WriteCell(gSummarySerial);
+	context.WriteCell(GetClientUserId(client));
+	context.WriteCell(type);
+	if (type == ReviewRequestType_MyReview)
 	{
-		return false;
+		context.WriteCell(gI_ReviewRevision[client]);
+	}
+	else if (type == ReviewRequestType_SubmitReview)
+	{
+		// The draft can change while the server is processing this exact PUT.
+		context.WriteCell(flags);
+		for (int aspect = 0; aspect < REVIEW_ASPECT_COUNT; aspect++)
+		{
+			context.WriteCell(gI_DraftRating[client][aspect]);
+		}
+		context.WriteString(gC_DraftComment[client]);
 	}
 
-	SteamWorks_SetHTTPRequestContextValue(request, userId, (view_as<int>(type) & 0xFF) | ((flags & 0xFF) << 8));
-	SteamWorks_SetHTTPCallbacks(request, OnHTTPCompleted);
-	bool sent = SteamWorks_SendHTTPRequest(request);
+	bool sent = SteamWorks_SetHTTPRequestContextValue(request, context)
+		&& SteamWorks_SetHTTPCallbacks(request, OnHTTPCompleted)
+		&& SteamWorks_SendHTTPRequest(request);
+	if (!sent) delete context;
 	char typeLabel[32];
 	GetReviewRequestTypeLabel(type, typeLabel, sizeof(typeLabel));
 	ReviewLog(
@@ -320,27 +304,6 @@ void EscapeJSONString(const char[] input, char[] output, int maxlen)
 	output[outLen] = '\0';
 }
 
-void TrimTrailingSlash(char[] value)
-{
-	int len = strlen(value);
-	while (len > 0 && value[len - 1] == '/')
-	{
-		value[--len] = '\0';
-	}
-}
-
-bool EndsWithIgnoreCase(const char[] value, const char[] suffix)
-{
-	int valueLen = strlen(value);
-	int suffixLen = strlen(suffix);
-	if (suffixLen > valueLen)
-	{
-		return false;
-	}
-
-	return StrEqual(value[valueLen - suffixLen], suffix, false);
-}
-
 int JsonGetOptionalInt(const char[] json, const char[] key)
 {
 	int value = 0;
@@ -370,12 +333,19 @@ void ExtractErrorDetail(const char[] body, char[] out, int maxlen)
 	ExtractJsonString(body, "detail", out, maxlen);
 }
 
-public void OnHTTPCompleted(Handle request, bool failure, bool requestSuccessful, EHTTPStatusCode statusCode, any data1, any data2)
+public void OnHTTPCompleted(Handle request, bool failure, bool requestSuccessful, EHTTPStatusCode statusCode, DataPack context)
 {
-	int userId = data1;
-	int requestType = data2 & 0xFF;
-	int requestFlags = (data2 >> 8) & 0xFF;
-	int client = GetClientOfUserId(userId);
+	context.Reset();
+	int generation = context.ReadCell();
+	int client = GetClientOfUserId(context.ReadCell());
+	int requestType = context.ReadCell();
+	if (generation != gSummarySerial || !IsValidClientForReview(client)
+		|| (requestType == ReviewRequestType_MyReview && context.ReadCell() != gI_ReviewRevision[client]))
+	{
+		delete context;
+		delete request;
+		return;
+	}
 	int status = view_as<int>(statusCode);
 
 	char body[4096];
@@ -391,46 +361,24 @@ public void OnHTTPCompleted(Handle request, bool failure, bool requestSuccessful
 		requestSuccessful
 	);
 
-	if (request != INVALID_HANDLE)
-	{
-		delete request;
-	}
+	delete request;
 
 	bool ok = !failure && requestSuccessful && status >= 200 && status < 300;
 	if (!ok)
 	{
 		HandleRequestFailure(requestType, client, status, body);
-		return;
 	}
-
-	switch (requestType)
+	else
 	{
-		case ReviewRequestType_MapInfo:
+		switch (requestType)
 		{
-			HandleCurrentMapInfoSuccess(body);
-		}
-		case ReviewRequestType_MyReview:
-		{
-			if (IsValidClientForReview(client))
-			{
-				HandleMyReviewSuccess(client, body);
-			}
-		}
-		case ReviewRequestType_SubmitReview:
-		{
-			if (IsValidClientForReview(client))
-			{
-				HandleSubmitReviewSuccess(client, requestFlags);
-			}
-		}
-		case ReviewRequestType_Comments:
-		{
-			if (IsValidClientForReview(client))
-			{
-				HandleCommentsSuccess(client, body);
-			}
+			case ReviewRequestType_MyReview: HandleMyReviewSuccess(client, body);
+			case ReviewRequestType_SubmitReview: HandleSubmitReviewSuccess(client, context);
+			case ReviewRequestType_Comments: HandleCommentsSuccess(client, body);
 		}
 	}
+	delete context;
+	if (requestType == ReviewRequestType_SubmitReview) FinishSubmitReview(client, ok);
 }
 
 void HandleRequestFailure(int requestType, int client, int status, const char[] body)
@@ -444,29 +392,12 @@ void HandleRequestFailure(int requestType, int client, int status, const char[] 
 		status
 	);
 
-	if (requestType == ReviewRequestType_MapInfo)
-	{
-		gB_CurrentMapInfoInFlight = false;
-		FailPendingSubmissionsAfterMapInfo();
-		return;
-	}
-
-	if (!IsValidClientForReview(client))
-	{
-		return;
-	}
-
 	if (requestType == ReviewRequestType_MyReview)
 	{
 		gB_MyReviewFetched[client] = true;
 		gB_RatePromptPending[client] = false;
 		gF_RatePromptRequestedAt[client] = 0.0;
 		TryShowMenuWhenReady(client);
-	}
-	else if (requestType == ReviewRequestType_SubmitReview)
-	{
-		gB_SubmitInFlight[client] = false;
-		gB_SubmitPendingAfterMapInfo[client] = false;
 	}
 
 	char detail[256];

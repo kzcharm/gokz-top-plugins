@@ -24,7 +24,6 @@ public Plugin myinfo =
 	url = GOKZ_SOURCE_URL
 };
 
-#define ReviewRequestType_MapInfo 1
 #define ReviewRequestType_MyReview 2
 #define ReviewRequestType_SubmitReview 3
 #define ReviewRequestType_Comments 4
@@ -44,7 +43,7 @@ int gI_ActiveAspectMenu[MAXPLAYERS + 1];
 bool gB_CaptureComment[MAXPLAYERS + 1];
 bool gB_MenuPending[MAXPLAYERS + 1];
 bool gB_SubmitInFlight[MAXPLAYERS + 1];
-int gI_SubmitPendingFlags[MAXPLAYERS + 1];
+bool gB_SubmitQueued[MAXPLAYERS + 1];
 bool gB_ReopenMenuAfterSubmit[MAXPLAYERS + 1];
 bool gB_JoinSummaryPrinted[MAXPLAYERS + 1];
 bool gB_SubmitPendingAfterMapInfo[MAXPLAYERS + 1];
@@ -52,7 +51,7 @@ bool gB_SubmitPendingAfterMapInfo[MAXPLAYERS + 1];
 int gI_MyRating[MAXPLAYERS + 1][3];
 char gC_MyComment[MAXPLAYERS + 1][256];
 bool gB_MyReviewFetched[MAXPLAYERS + 1];
-float gF_LastMyReviewFetchAt[MAXPLAYERS + 1];
+int gI_ReviewRevision[MAXPLAYERS + 1];
 
 int gI_DraftRating[MAXPLAYERS + 1][3];
 bool gB_DraftDirtyRating[MAXPLAYERS + 1][3];
@@ -103,9 +102,13 @@ public void OnPluginStart()
 public void OnMapStart()
 {
 	GetCurrentMap(gC_CurrentMapName, sizeof(gC_CurrentMapName));
-	gSummarySerial++;
 	ResetMapReviewState();
 	ClearMapLoad();
+}
+
+public void GOKZTop_OnEndpointChanged()
+{
+	ResetMapReviewState();
 }
 
 public void OnClientDisconnect(int client)
@@ -125,5 +128,5 @@ public void GOKZ_OnTimerEnd_Post(int client, int course, float time, int telepor
 		return;
 	}
 
-	CreateTimer(3.0, Timer_PromptRateIfNeeded, GetClientUserId(client));
+	CreateTimer(3.0, Timer_PromptRateIfNeeded, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
 }

@@ -33,8 +33,9 @@ bool RequestLJRooms(int generation, const char[] mapName)
 	char path[PLATFORM_MAX_PATH * 4];
 	FormatEx(path, sizeof(path), "/v1/maps/lj-rooms?map_name=%s", encodedMapName);
 
-	char url[512];
-	if (!Room_BuildAPIURL(path, url, sizeof(url)))
+	char baseURL[512], url[sizeof(baseURL) + sizeof(path)];
+	gCV_APIBaseURL.GetString(baseURL, sizeof(baseURL));
+	if (!GOKZTop_BuildAPIURL(baseURL, path, url, sizeof(url)))
 	{
 		return false;
 	}
@@ -139,42 +140,6 @@ public void OnLJRoomsHTTPComplete(
 		spotCount,
 		generation
 	);
-}
-
-bool Room_BuildAPIURL(const char[] path, char[] url, int maxLength)
-{
-	char baseURL[256];
-	gCV_APIBaseURL.GetString(baseURL, sizeof(baseURL));
-	TrimString(baseURL);
-	if (baseURL[0] == '\0')
-	{
-		return false;
-	}
-
-	int length = strlen(baseURL);
-	if (baseURL[length - 1] == '/')
-	{
-		baseURL[length - 1] = '\0';
-	}
-
-	char suffix[PLATFORM_MAX_PATH * 4];
-	strcopy(suffix, sizeof(suffix), path);
-	if (StrContains(path, "/v1/", false) == 0
-		&& (EndsWith(baseURL, "/v1") || EndsWith(baseURL, "/api/v1")))
-	{
-		strcopy(suffix, sizeof(suffix), path[3]);
-	}
-
-	FormatEx(url, maxLength, "%s%s", baseURL, suffix);
-	return true;
-}
-
-bool EndsWith(const char[] value, const char[] suffix)
-{
-	int valueLength = strlen(value);
-	int suffixLength = strlen(suffix);
-	return suffixLength <= valueLength
-		&& StrEqual(value[valueLength - suffixLength], suffix, false);
 }
 
 void Room_URLEncode(const char[] input, char[] output, int maxLength)

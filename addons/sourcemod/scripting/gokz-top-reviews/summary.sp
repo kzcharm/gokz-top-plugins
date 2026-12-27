@@ -27,6 +27,7 @@ public Action GOKZTop_OnModeSummary(int client, int mode, const char[] wrLine, c
 		{
 			DataPack pack;
 			CreateDataTimer(0.25, Timer_PrintJoinSummary, pack, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+			pack.WriteCell(gSummarySerial);
 			pack.WriteCell(GetClientUserId(client));
 			pack.WriteCell(mode);
 			pack.WriteFloat(GetEngineTime() + GetRequestTimeoutMS() / 1000.0 + 1.0);
@@ -42,6 +43,7 @@ public Action GOKZTop_OnModeSummary(int client, int mode, const char[] wrLine, c
 public Action Timer_PrintJoinSummary(Handle timer, DataPack pack)
 {
 	pack.Reset();
+	if (pack.ReadCell() != gSummarySerial) return Plugin_Stop;
 	int client = GetClientOfUserId(pack.ReadCell());
 	int mode = pack.ReadCell();
 	if (!IsValidClientForReview(client) || gB_JoinSummaryPrinted[client] || GOKZ_GetCoreOption(client, Option_Mode) != mode)
@@ -143,13 +145,14 @@ void PrintCurrentMapSummary(int client)
 public Action Timer_PromptRateIfNeeded(Handle timer, any userId)
 {
 	int client = GetClientOfUserId(userId);
-	if (!IsValidClientForReview(client) || HasAnyCachedReview(client))
+	if (!IsValidClientForReview(client) || HasAnyCachedReview(client)
+		|| gB_SubmitInFlight[client] || gB_SubmitPendingAfterMapInfo[client])
 	{
 		return Plugin_Stop;
 	}
 
 	gB_RatePromptPending[client] = true;
 	gF_RatePromptRequestedAt[client] = GetGameTime();
-	FetchMyReview(client, true);
+	FetchMyReview(client);
 	return Plugin_Stop;
 }

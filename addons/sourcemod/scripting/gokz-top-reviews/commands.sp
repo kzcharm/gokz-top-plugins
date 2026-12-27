@@ -17,13 +17,18 @@ public Action Command_Rate(int client, int args)
 	if (args == 0)
 	{
 		ReviewLog("event=command_rate client=%d mode=menu", client);
+		if (gB_SubmitInFlight[client] || gB_SubmitPendingAfterMapInfo[client])
+		{
+			ShowRateMenuMain(client);
+			return Plugin_Handled;
+		}
 		gB_MenuPending[client] = true;
 		gB_MyReviewFetched[client] = false;
 		if (!gB_CurrentMapInfoFetched && !gB_CurrentMapInfoInFlight)
 		{
 			FetchCurrentMapInfo();
 		}
-		FetchMyReview(client, true);
+		FetchMyReview(client);
 		return Plugin_Handled;
 	}
 

@@ -1,19 +1,5 @@
-void FetchMyReview(int client, bool force)
+void FetchMyReview(int client)
 {
-	float now = GetGameTime();
-	if (!force && now - gF_LastMyReviewFetchAt[client] < 10.0)
-	{
-		ReviewLog("event=fetch_my_review_skipped client=%d reason=cache force=%d", client, force);
-		if (gB_MenuPending[client])
-		{
-			gB_MyReviewFetched[client] = true;
-			TryShowMenuWhenReady(client);
-		}
-		return;
-	}
-
-	gF_LastMyReviewFetchAt[client] = now;
-
 	char steamid64[32];
 	if (!GetClientAuthId(client, AuthId_SteamID64, steamid64, sizeof(steamid64), true))
 	{
@@ -26,11 +12,11 @@ void FetchMyReview(int client, bool force)
 	char mapEncoded[PLATFORM_MAX_PATH * 3];
 	URLEncode(gC_CurrentMapName, mapEncoded, sizeof(mapEncoded));
 
-	char query[512];
-	Format(query, sizeof(query), "map_name=%s&steamid64=%s&limit=1&offset=0", mapEncoded, steamid64);
+	char path[sizeof(mapEncoded) + 128];
+	FormatEx(path, sizeof(path), "/v1/maps/reviews?map_name=%s&steamid64=%s&limit=1&offset=0", mapEncoded, steamid64);
 
-	char url[1024];
-	if (!BuildAPIURL(url, sizeof(url), "/v1/maps/reviews", query))
+	char url[sizeof(path) + 512];
+	if (!BuildAPIURL(url, sizeof(url), path))
 	{
 		ReviewLog("event=fetch_my_review_aborted client=%d reason=missing_base_url", client);
 		gB_MyReviewFetched[client] = true;
@@ -39,10 +25,10 @@ void FetchMyReview(int client, bool force)
 	}
 
 	LogAuthMode();
-	ReviewLog("event=fetch_my_review client=%d steamid64=%s url=%s force=%d", client, steamid64, url, force);
+	ReviewLog("event=fetch_my_review client=%d steamid64=%s url=%s", client, steamid64, url);
 
 	Handle request = CreateAPIRequest(k_EHTTPMethodGET, url);
-	if (request == INVALID_HANDLE || !DispatchRequest(request, GetClientUserId(client), ReviewRequestType_MyReview))
+	if (request == INVALID_HANDLE || !DispatchRequest(request, client, ReviewRequestType_MyReview))
 	{
 		if (request != INVALID_HANDLE)
 		{
@@ -113,9 +99,11 @@ void HandleMyReviewSuccess(int client, const char[] body)
 
 void SubmitDraftReview(int client)
 {
-	if (!IsValidClientForReview(client) || gB_SubmitInFlight[client])
+	if (!IsValidClientForReview(client)) return;
+	if (gB_SubmitInFlight[client])
 	{
-		ReviewLog("event=submit_draft_skipped client=%d valid=%d in_flight=%d", client, IsValidClientForReview(client), gB_SubmitInFlight[client]);
+		// Serialize writes and coalesce additional submissions into the latest draft.
+		gB_SubmitQueued[client] = true;
 		return;
 	}
 
@@ -168,7 +156,7 @@ void SubmitDraftReview(int client)
 	ReviewLog("event=submit_draft client=%d map_id=%d flags=%d body=%s url=%s", client, gI_CurrentMapID, flags, body, url);
 
 	Handle request = CreateAPIRequest(k_EHTTPMethodPUT, url, body);
-	if (request == INVALID_HANDLE || !DispatchRequest(request, GetClientUserId(client), ReviewRequestType_SubmitReview, flags))
+	if (request == INVALID_HANDLE || !DispatchRequest(request, client, ReviewRequestType_SubmitReview, flags))
 	{
 		if (request != INVALID_HANDLE)
 		{
@@ -181,7 +169,10 @@ void SubmitDraftReview(int client)
 
 	gB_SubmitPendingAfterMapInfo[client] = false;
 	gB_SubmitInFlight[client] = true;
-	gI_SubmitPendingFlags[client] = flags;
+	// A GET that predates this write must not reopen an outdated draft.
+	gI_ReviewRevision[client]++;
+	gB_MenuPending[client] = false;
+	gB_RatePromptPending[client] = false;
 }
 
 void BuildDraftReviewRequestBody(int client, char[] out, int maxlen, int &flags)
@@ -242,21 +233,16 @@ void BuildDraftReviewRequestBody(int client, char[] out, int maxlen, int &flags)
 	Format(out, maxlen, "{\"map_id\":%d,\"steamid64\":%s,\"content\":{%s}}", gI_CurrentMapID, steamid64, content);
 }
 
-void HandleSubmitReviewSuccess(int client, int flags)
+void HandleSubmitReviewSuccess(int client, DataPack context)
 {
-	gB_SubmitInFlight[client] = false;
-	gB_SubmitPendingAfterMapInfo[client] = false;
-
-	gI_MyRating[client][ReviewAspect_Overall] = ClampReviewRating(gI_DraftRating[client][ReviewAspect_Overall]);
-	gI_MyRating[client][ReviewAspect_Gameplay] = ClampReviewRating(gI_DraftRating[client][ReviewAspect_Gameplay]);
-	gI_MyRating[client][ReviewAspect_Visuals] = ClampReviewRating(gI_DraftRating[client][ReviewAspect_Visuals]);
-	strcopy(gC_MyComment[client], sizeof(gC_MyComment[]), gC_DraftComment[client]);
-
+	int flags = context.ReadCell();
 	for (int aspect = 0; aspect < REVIEW_ASPECT_COUNT; aspect++)
 	{
-		gB_DraftDirtyRating[client][aspect] = false;
+		gI_MyRating[client][aspect] = ClampReviewRating(context.ReadCell());
+		gB_DraftDirtyRating[client][aspect] = gI_DraftRating[client][aspect] != gI_MyRating[client][aspect];
 	}
-	gB_DraftDirtyComment[client] = false;
+	context.ReadString(gC_MyComment[client], sizeof(gC_MyComment[]));
+	gB_DraftDirtyComment[client] = !StrEqual(gC_DraftComment[client], gC_MyComment[client]);
 
 	ReviewLog(
 		"event=submit_review_success client=%d flags=%d overall=%d gameplay=%d visuals=%d has_comment=%d",
@@ -269,13 +255,23 @@ void HandleSubmitReviewSuccess(int client, int flags)
 	);
 
 	AnnounceReviewChanges(client, flags);
-	FetchCurrentMapInfo();
+}
 
+void FinishSubmitReview(int client, bool accepted)
+{
+	gB_SubmitInFlight[client] = false;
+	if (gB_SubmitQueued[client])
+	{
+		gB_SubmitQueued[client] = false;
+		if (HasAnyDirtyDraftField(client)) SubmitDraftReview(client);
+		if (gB_SubmitInFlight[client]) return;
+	}
+
+	if (accepted) FetchCurrentMapInfo();
 	if (gB_ReopenMenuAfterSubmit[client])
 	{
 		gB_ReopenMenuAfterSubmit[client] = false;
-		PrepareDraftFromCurrentReview(client);
-		ShowRateMenuMain(client);
+		if (accepted) ShowRateMenuMain(client);
 	}
 }
 
@@ -292,7 +288,7 @@ void AnnounceReviewChanges(int client, int flags)
 		GetClientName(client, playerName, sizeof(playerName));
 
 		char overallAnnouncement[64];
-		BuildAspectAnnouncement("Overall", gI_DraftRating[client][ReviewAspect_Overall], overallAnnouncement, sizeof(overallAnnouncement));
+		BuildAspectAnnouncement("Overall", gI_MyRating[client][ReviewAspect_Overall], overallAnnouncement, sizeof(overallAnnouncement));
 		char message[256];
 		Format(message, sizeof(message), "{lime}%s{default} rated: %s", playerName, overallAnnouncement);
 
@@ -357,10 +353,11 @@ void ResumePendingSubmissionsAfterMapInfo()
 			continue;
 		}
 
+		// The lookup is finished even when validation or dispatch fails below.
+		gB_SubmitPendingAfterMapInfo[client] = false;
 		if (gI_CurrentMapID <= 0)
 		{
 			ReviewLog("event=resume_pending_submit_failed client=%d reason=missing_map_id", client);
-			gB_SubmitPendingAfterMapInfo[client] = false;
 			GOKZ_PlayErrorSound(client);
 			ReviewPrintToChat(client, "%t", "Reviews Error - MapUnavailable");
 			continue;

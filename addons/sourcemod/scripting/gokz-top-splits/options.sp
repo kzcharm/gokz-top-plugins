@@ -171,7 +171,9 @@ public void GOKZ_OnOptionsLoaded(int client)
 	Cookie numbers = FindClientCookie("GOKZ.TOP Splits - Numbers");
 	if (numbers != null)
 	{
-		if (numbers.GetInt(client) == 1 && GOKZ_SetOption(client, sNames[Pref_View], view_as<int>(View_Numbered)))
+		char previous[12];
+		numbers.Get(client, previous, sizeof(previous));
+		if (StringToInt(previous) == 1 && GOKZ_SetOption(client, sNames[Pref_View], view_as<int>(View_Numbered)))
 			numbers.Set(client, "0");
 		delete numbers;
 	}

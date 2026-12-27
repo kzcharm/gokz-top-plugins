@@ -8,16 +8,30 @@ SourceMod plugins for integrating a GOKZ server with [GOKZ.TOP](https://gokz.top
 | --- | --- |
 | `gokz-top-core` | Provides shared API access, authentication, and HTTP utilities for the other plugins. |
 | `gokz-top-records` | Uploads completed runs and their replays to GOKZ.TOP, with persistent queues and retries. |
+| [`gokz-top-splits`](course-splits/README.md) (optional) | Syncs main-course layouts, compares sections with the player's site PB and supplies split arrivals to the records uploader. |
 | `gokz-top-jumpstats` | Reports jump PBs and uploads eligible jump replays. |
 | `gokz-top-profile` | Displays profiles, ratings, ranks, tags, scoreboard levels and the Tab overlay. |
 | `gokz-top-maps` | Provides map reviews, comments and long-jump practice rooms. |
 | `gokz-top-servers` | Publishes server status, players and performance metrics independently. |
 | `gokz-top-web-bridge` (optional) | Connects browser players to the native server through mirror bots and shared chat. |
 
-## Upgrading to six plugins
+## Installing and upgrading
+
+The full and upgrade packages include six required plugins and the optional
+[course splits plugin](course-splits/README.md). To install splits, copy
+`gokz-top-splits.smx`, its translations and all three WAV files from
+`sound/gokz-top/splits/` into their matching game directories. Mirror
+`marker_v1.wav` (Timing Pip), `wood_tap_v1.wav` (Wood Tap) and
+`glass_tick_v1.wav` (Glass Tick) on your FastDL server if you use one.
+Marker sounds are off by default for each player.
+
+The Linux upgrade script installs splits when its binary is present in the
+extracted package. To skip it, omit `gokz-top-splits.smx` from the package.
+An existing splits installation stays in place. The script archives replaced
+split binaries and sounds with the other changed plugins.
 
 Back up your plugins and data. For a coordinated upgrade, stop all instances
-sharing the installation. Upload all six binaries and any changed translations
+sharing the installation. Upload all six required binaries and any changed translations
 and materials before starting core. Core moves the old `gokz-top-board`,
 `gokz-top-ljroom`, `gokz-top-reviews` and `gokz-top-replays` binaries into
 a new `plugins/disabled/upgrade-*` directory and unloads them on that instance.
@@ -168,10 +182,11 @@ departure stops movement work and returns the plugin to waiting.
 ## Release checks
 
 CI checks the pinned SourceMod compiler and REST in Pawn headers against their
-SHA-256 digests before extraction. It compiles the six release plugins, the
-optional bridge and all [SourcePawn test probes](tests/README.md). Only the six
-release plugins go into the packages. Tag creation and publication run after
-the build, package checks and offline tests succeed.
+SHA-256 digests before extraction. It compiles the six required plugins, splits,
+the optional bridge and all [SourcePawn test probes](tests/README.md). Both
+packages include the seven server plugins, split translations and all three marker sounds.
+The bridge and test probes are built separately. Tag creation and publication
+run after the build, package checks and offline tests succeed.
 
 ## Apply For An API Key
 

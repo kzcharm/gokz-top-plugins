@@ -1,7 +1,8 @@
 # SourceMod regression probes
 
 CI compiles each `.sp` file in this directory and the second `staging_queue.sp`
-variant with `TEST_JUMP=1`. It runs the Python upgrade and jump queue tests.
+variant with `TEST_JUMP=1`. It runs the Python upgrade, jump queue, split
+storage and layout export tests.
 The SourcePawn probes are separate from release packages and need their own
 runtime checks. Use only a dedicated test instance for in-game checks.
 
@@ -224,4 +225,19 @@ Expect `[record-http-test] PASS`; unload/remove the probe and fixture afterward.
 file queue and no network requests. It verifies 404 retries in every upload
 phase,408/429/503/network failures,Retry-After,authentication pauses,permanent
 conflict/validation rejection,and preservation of canonical IDs and spool paths.
-Expect `[record-retries-test] PASS assertions=68`.
+The split fixture also verifies the optional fields survive queue round trips,
+retries and capacity limits. Expect `[record-retries-test] PASS assertions=85`.
+
+## Course splits
+
+Run `python3 tests/test_split_storage.py` and `python3 tests/test_split_export.py`
+offline. The tests use temporary BSPs and SQLite databases, including JSONB
+where available.
+
+Compile `split_sync.sp` with the project and SourceMod includes. On a dedicated
+test instance with GOKZ, load it separately and look for
+`[split-sync-test] PASS assertions=30`, then unload it. It checks the three
+time and delta formats, HUD colours, missing intervals and rounding. Embedded
+fixtures cover BSP selection, disabled overrides, finish-only layouts, sparse
+uploads, invalid arrivals, the shared KZT/NKZ leaderboard and historical PB
+compatibility. Game and network callbacks are isolated from the real plugins.

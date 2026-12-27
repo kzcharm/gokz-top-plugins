@@ -14,18 +14,38 @@ if [[ ! -d "$game" || ! -d "$package/addons" || ! -d "$package/materials" ||
 fi
 
 plugins="$game/addons/sourcemod/plugins"
-for module in core servers profile maps records jumpstats; do
+modules=(core servers profile maps records jumpstats)
+split_sounds=()
+if [[ -e "$package/addons/sourcemod/plugins/gokz-top-splits.smx" ]]; then
+  modules+=(splits)
+  split_sounds=(sound/gokz-top/splits/{marker_v1.wav,wood_tap_v1.wav,glass_tick_v1.wav})
+  for sound in "${split_sounds[@]}"; do
+    if [[ ! -s "$package/$sound" ]]; then
+      echo "The splits plugin requires $sound in the package." >&2
+      exit 1
+    fi
+  done
+fi
+for module in "${modules[@]}"; do
   test -s "$package/addons/sourcemod/plugins/gokz-top-$module.smx" || exit 1
 done
 command -v rsync >/dev/null
 mkdir -p "$plugins/disabled"
 backup=""
-for module in core servers profile maps records jumpstats; do
+for module in "${modules[@]}"; do
   file="gokz-top-$module.smx"
   if [[ -f "$plugins/$file" ]] && ! cmp -s "$plugins/$file" "$package/addons/sourcemod/plugins/$file"; then
     [[ -n "$backup" ]] || backup=$(mktemp -d "$plugins/disabled/upgrade-XXXXXXXX")
     cp -p -- "$plugins/$file" "$backup/$file"
   fi
+done
+for sound in "${split_sounds[@]}"; do
+  if [[ -f "$game/$sound" ]] && ! cmp -s "$game/$sound" "$package/$sound"; then
+    [[ -n "$backup" ]] || backup=$(mktemp -d "$plugins/disabled/upgrade-XXXXXXXX")
+    cp -p -- "$game/$sound" "$backup/"
+  fi
+  mkdir -p "$game/${sound%/*}"
+  rsync -ac -- "$package/$sound" "$game/$sound"
 done
 for module in board ljroom reviews replays; do
   old="gokz-top-$module.smx"

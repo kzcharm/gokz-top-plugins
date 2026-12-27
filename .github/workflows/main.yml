@@ -130,6 +130,11 @@ jobs:
             --exclude 'scripting/' \
             --exclude '.DS_Store' \
             addons materials dist/full/"${full_name}"/
+          split_sounds=(marker_v1.wav wood_tap_v1.wav glass_tick_v1.wav)
+          for sound in "${split_sounds[@]}"; do
+            install -Dm644 "sound/gokz-top/splits/$sound" \
+              "dist/full/${full_name}/sound/gokz-top/splits/$sound"
+          done
           if [[ -d cfg ]]; then
             rsync -av \
               --exclude 'apikey.cfg' \
@@ -146,10 +151,14 @@ jobs:
           cp scripts/deploy-upgrade.sh dist/upgrade/"${upgrade_name}"/
           for package in dist/full/"${full_name}" dist/upgrade/"${upgrade_name}"; do
             test ! -e "${package}/addons/sourcemod/extensions/gokz_top_replay_fs.ext.so"
-            for module in core servers profile maps records jumpstats; do
+            for module in core servers profile maps records jumpstats splits; do
               test -s "${package}/addons/sourcemod/plugins/gokz-top-$module.smx"
             done
-            test "$(find "${package}/addons/sourcemod/plugins" -name '*.smx' | wc -l)" -eq 6
+            test -s "${package}/addons/sourcemod/translations/gokz-top-splits.phrases.txt"
+            for sound in "${split_sounds[@]}"; do
+              test -s "${package}/sound/gokz-top/splits/$sound"
+            done
+            test "$(find "${package}/addons/sourcemod/plugins" -name '*.smx' | wc -l)" -eq 7
           done
 
           cd dist/full
@@ -161,6 +170,8 @@ jobs:
         run: |
           python3 tests/test_deploy_upgrade.py
           python3 tests/test_jump_queue.py
+          python3 tests/test_split_storage.py
+          python3 tests/test_split_export.py
 
       - name: upload-full
         uses: actions/upload-artifact@v4

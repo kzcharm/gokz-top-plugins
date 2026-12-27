@@ -1,4 +1,4 @@
-// Every stroke belongs to the requesting reviewer and expires on its own.
+// Every stroke belongs to one viewer and expires on its own.
 static void Outline_Beam(int client, int beam, const int color[4], const float a[3], const float b[3])
 {
 	TE_SetupBeamPoints(a, b, beam, 0, 0, 0, 0.65, 2.3, 2.3, 0, 0.0, color, 0);
@@ -85,7 +85,7 @@ static void Outline_Number(int client, int beam, const int color[4], int number,
 	}
 }
 
-void Outline_Draw(int client, int slot, int index, int beam)
+void Outline_Draw(int client, int slot, int index, int beam, bool numbers)
 {
 	static const int colors[][4] =
 	{
@@ -124,12 +124,15 @@ void Outline_Draw(int client, int slot, int index, int beam)
 	}
 	else if (mark.flat)
 	{
-		a = center;
-		b = center;
-		a[2] += 3.0;
-		b[2] += 24.0;
-		Outline_Beam(client, beam, colors[kind], a, b);
+		if (numbers)
+		{
+			a = center;
+			b = center;
+			a[2] += 3.0;
+			b[2] += 24.0;
+			Outline_Beam(client, beam, colors[kind], a, b);
+		}
 		center[2] += 38.0;
 	}
-	Outline_Number(client, beam, colors[kind], index + 1, center);
+	if (numbers) Outline_Number(client, beam, colors[kind], index + 1, center);
 }

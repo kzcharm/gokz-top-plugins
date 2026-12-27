@@ -2,7 +2,6 @@
 // connection and reject callbacks from older connections and map loads.
 Database gDB;
 bool gPg, gMy, gSQLiteBinary;
-int gCourseID;
 
 static int sConnection, sSchemaAttempts;
 static bool sReady, sMapPending;
@@ -179,14 +178,14 @@ void SplitDB_Map()
 	sMapEpoch = gMapEpoch;
 	sMapPending = !sReady;
 	gCourseID = 0;
-	if (!sReady || !GOKZ_DB_IsMapSetUp()) return;
+	if (gSiteWaiting || !sReady || !GOKZ_DB_IsMapSetUp()) return;
 	sMapID = GOKZ_DB_GetCurrentMapID();
 	if (sMapID <= 0 || !SplitDB_Hex(gBspHash, 64)) return;
 	sCourseAttempts = 0;
 	SplitDB_Lookup();
 }
 
-static bool SplitDB_Hex(const char[] text, int length)
+bool SplitDB_Hex(const char[] text, int length)
 {
 	if (strlen(text) != length) return false;
 	for (int i = 0; i < length; i++)
@@ -242,34 +241,55 @@ public void SplitDB_Course(Database db, DBResultSet rows, const char[] error, in
 	GetCurrentMapDisplayName(current, sizeof(current));
 	if (!StrEqual(stored, current, false)) return;
 	sCourseID = rows.FetchInt(0);
-	if (!gSeedJson[0] || (!rows.IsFieldNull(1) && rows.FetchInt(1) >= gSeedRevision))
+	Transaction txn = new Transaction();
+	int count;
+	for (int slot = 0; slot <= MODE_COUNT; slot++)
 	{
+		if (!gPublished[slot].id[0]) continue;
+		if (SplitDB_Add(txn, gPublished[slot].id, slot - 1, gPublished[slot].revision,
+			gPublished[slot].timing, gPublished[slot].enabled, gPublished[slot].definition)) count++;
+	}
+	// A local seed bootstraps offline maps. Do not let a draft supersede
+	// a published definition or tombstone for the same mode.
+	if (gSeedJson[0] && !gPublished[gSeedMode + 1].id[0] && (rows.IsFieldNull(1) || rows.FetchInt(1) < gSeedRevision)
+		&& SplitDB_Add(txn, gSeedId, gSeedMode, gSeedRevision, gSeedTiming, gSeedEnabled, gSeedJson)) count++;
+	if (!count)
+	{
+		delete txn;
 		SplitDB_Select();
 		return;
 	}
+	gDB.Execute(txn, SplitDB_Inserted, SplitDB_ImportFailed, request);
+}
 
-	// Multiple instances can race to insert the same immutable revision.
-	// Always read back the winning row, including a disabled override.
+// Keep immutable revisions when two instances sync the same course.
+static bool SplitDB_Add(Transaction txn, const char[] id, int mode, int revision, int timing, bool enabled, const char[] definition)
+{
 	static char escaped[131073], query[132096];
-	char id[73];
-	if (!gDB.Escape(gSeedJson, escaped, sizeof(escaped)) || !gDB.Escape(gSeedId, id, sizeof(id)))
+	if (!Split_UUID(id) || !gDB.Escape(definition, escaped, sizeof(escaped)))
 	{
-		LogError("Could not escape the split seed for map %d", sMapID);
-		return;
+		LogError("Invalid split definition for map %d", sMapID);
+		return false;
 	}
 	FormatEx(query, sizeof(query), "%s INTO %s (id,map_course_id,mode,bsp_sha256,revision,timing_version,is_enabled,definition) \
 		VALUES ('%s',%d,%d,'%s',%d,%d,%s,%s'%s'%s) %s",
 		gPg || gMy ? "INSERT" : "INSERT OR IGNORE", gPg ? "gokz.course_split" : "course_split", id, sCourseID,
-		gSeedMode, gBspHash, gSeedRevision, gSeedTiming, gPg ? (gSeedEnabled ? "TRUE" : "FALSE") : (gSeedEnabled ? "1" : "0"),
+		mode, gBspHash, revision, timing, gPg ? (enabled ? "TRUE" : "FALSE") : (enabled ? "1" : "0"),
 		gSQLiteBinary ? "jsonb(" : "", escaped, gSQLiteBinary ? ")" : "",
 		gPg ? "ON CONFLICT DO NOTHING" : gMy ? "ON DUPLICATE KEY UPDATE id=id" : "");
-	gDB.Query(SplitDB_Inserted, query, request);
+	txn.AddQuery(query);
+	return true;
 }
 
-public void SplitDB_Inserted(Database db, DBResultSet rows, const char[] error, int request)
+public void SplitDB_Inserted(Database db, int request, int count, DBResultSet[] rows, any[] data)
+{
+	if (SplitDB_Current(request)) SplitDB_Select();
+}
+
+public void SplitDB_ImportFailed(Database db, int request, int count, const char[] error, int failed, any[] data)
 {
 	if (!SplitDB_Current(request)) return;
-	if (rows == null) LogError("Split seed import failed for map %d (%s)", sMapID, error);
+	LogError("Split import failed for map %d (%s)", sMapID, error);
 	SplitDB_Select();
 }
 
@@ -297,13 +317,29 @@ public void SplitDB_Layouts(Database db, DBResultSet rows, const char[] error, i
 	}
 	static char definition[65537];
 	char id[37];
+	// A missing mode override (for example after an insert collision)
+	// must not silently expose the shared layout.
+	for (int i = 0; i <= MODE_COUNT; i++)
+		if (gPublished[i].id[0]) Split_LayoutReady(i - 1, gPublished[i].id, gPublished[i].timing, false, "");
 	while (rows.FetchRow())
 	{
 		int mode = rows.FetchInt(0);
+		if (mode < -1 || mode >= MODE_COUNT) continue;
 		rows.FetchString(1, id, sizeof(id));
 		int timing = rows.FetchInt(2);
 		bool enabled = rows.FetchInt(3) != 0;
-		if (gSeedJson[0] && mode == gSeedMode && rows.FetchInt(5) == gSeedRevision && !StrEqual(gSeedId, id, false))
+		int slot = mode + 1;
+		if (gPublished[slot].id[0] && rows.FetchInt(5) <= gPublished[slot].revision)
+		{
+			// A colliding revision must not attach new geometry to an old ID.
+			if (!StrEqual(id, gPublished[slot].id, false) || timing != gPublished[slot].timing)
+			{
+				LogError("Split revision conflict on map %d mode %d, refusing incompatible layout", sMapID, mode);
+				enabled = false;
+			}
+			if (!gPublished[slot].enabled) enabled = false;
+		}
+		else if (gSeedJson[0] && mode == gSeedMode && rows.FetchInt(5) == gSeedRevision && !StrEqual(gSeedId, id, false))
 			LogError("Split revision %d on map %d mode %d differs from seed %s, using stored %s", gSeedRevision, sMapID, mode, gSeedId, id);
 		if (rows.FetchString(4, definition, sizeof(definition)) >= sizeof(definition) - 1)
 		{

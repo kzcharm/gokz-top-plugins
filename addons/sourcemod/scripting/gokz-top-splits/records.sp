@@ -70,6 +70,23 @@ public void Records_Watermark(Database db, DBResultSet rows, const char[] error,
 	rows.FetchString(0, gRun[client].watermark, sizeof(gRun[].watermark));
 }
 
+// Both LocalDB and the direct upload use this exact snapshot. The enclosing
+// record already supplies the finish, so only intermediate arrivals go here.
+void Records_Encode(int client, char[] payload, int size)
+{
+	int slot = gRun[client].slot;
+	int len = strcopy(payload, size, "{\"schema_version\":1,\"arrival_ms\":{");
+	for (int i = 0; i < gCount[slot]; i++)
+	{
+		char value[16] = "null";
+		if (gRun[client].arrival[i] != SPLIT_MISSING)
+			IntToString(gRun[client].arrival[i], value, sizeof(value));
+		len += FormatEx(payload[len], size - len, "%s\"%s\":%s",
+			i ? "," : "", gMarks[slot][i].key, value);
+	}
+	StrCat(payload, size, "}}");
+}
+
 void Records_End(int client, int ms, int teleports)
 {
 	Finish item;
@@ -101,16 +118,7 @@ void Records_End(int client, int ms, int teleports)
 	item.teleports = teleports;
 	int slot = gRun[client].slot;
 	strcopy(item.layout, sizeof(item.layout), gLayoutId[slot]);
-	int len = strcopy(item.payload, sizeof(item.payload), "{\"schema_version\":1,\"arrival_ms\":{");
-	for (int i = 0; i < gCount[slot]; i++)
-	{
-		char value[16] = "null";
-		if (gRun[client].arrival[i] != SPLIT_MISSING)
-			IntToString(gRun[client].arrival[i], value, sizeof(value));
-		len += FormatEx(item.payload[len], sizeof(item.payload) - len, "%s\"%s\":%s",
-			i ? "," : "", gMarks[slot][i].key, value);
-	}
-	StrCat(item.payload, sizeof(item.payload), "}}");
+	Records_Encode(client, item.payload, sizeof(item.payload));
 	sFinishes.PushArray(item, sizeof(item));
 	CreateTimer(30.0, Records_Expire, item.token);
 	// AXE can omit its notification after a map change or disconnect. Its UUID

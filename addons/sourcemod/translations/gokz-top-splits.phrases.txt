@@ -1,11 +1,140 @@
 "Phrases"
 {
-	"Split Progress"
+	"Split settings"
 	{
-		"#format" "{1:d},{2:d},{3:s},{4:s}"
-		"en"  "{grey}Split {default}{1}{grey}/{default}{2}{grey} · {3} · Total {4}{grey}"
-		"chi" "{grey}分段 {default}{1}{grey}/{default}{2}{grey} · {3} · 累计 {4}{grey}"
-		"ru"  "{grey}Сплит {default}{1}{grey}/{default}{2}{grey} · {3} · Всего {4}{grey}"
+		"en"  "Splits"
+		"chi" "分段计时"
+		"ru"  "Сплиты"
+	}
+	"Split sound"
+	{
+		"en"  "Split sound"
+		"chi" "过点提示音"
+		"ru"  "Сигнал сплита"
+	}
+	"Split view"
+	{
+		"en"  "Show split"
+		"chi" "显示分段区域"
+		"ru"  "Метки сплитов"
+	}
+	"Split outlines"
+	{
+		"en"  "Outlines only"
+		"chi" "仅轮廓"
+		"ru"  "Только контуры"
+	}
+	"Split numbered"
+	{
+		"en"  "Outlines + numbers"
+		"chi" "轮廓 + 编号"
+		"ru"  "Контуры + номера"
+	}
+	"Split print"
+	{
+		"en"  "Split print"
+		"chi" "消息显示方式"
+		"ru"  "Результат сплита"
+	}
+	"Split chat"
+	{
+		"en"  "Chat"
+		"chi" "聊天栏"
+		"ru"  "Чат"
+	}
+	"Split HUD"
+	{
+		"en"  "HUD"
+		"chi" "HUD"
+		"ru"  "HUD"
+	}
+	"Split chat and HUD"
+	{
+		"en"  "Chat + HUD"
+		"chi" "聊天栏 + HUD"
+		"ru"  "Чат + HUD"
+	}
+	"Split off"
+	{
+		"en"  "Off"
+		"chi" "关"
+		"ru"  "Выкл."
+	}
+	"Split values"
+	{
+		"en"  "Split values"
+		"chi" "过点显示内容"
+		"ru"  "Формат сплита"
+	}
+	"Split times and deltas"
+	{
+		"en"  "Times + PB deltas"
+		"chi" "时间 + PB 差值"
+		"ru"  "Время и разница с ЛР"
+	}
+	"Split times only"
+	{
+		"en"  "Times only"
+		"chi" "仅时间"
+		"ru"  "Только время"
+	}
+	"Split deltas only"
+	{
+		"en"  "PB deltas only"
+		"chi" "仅 PB 差值"
+		"ru"  "Только разница с ЛР"
+	}
+	"Split scope"
+	{
+		"en"  "Times shown"
+		"chi" "过点显示范围"
+		"ru"  "Что показывать"
+	}
+	"Split and total"
+	{
+		"en"  "Split + total"
+		"chi" "分段 + 累计"
+		"ru"  "Сплит и итог"
+	}
+	"Split only"
+	{
+		"en"  "Split only"
+		"chi" "仅分段"
+		"ru"  "Только сплит"
+	}
+	"Total only"
+	{
+		"en"  "Total only"
+		"chi" "仅累计"
+		"ru"  "Только итог"
+	}
+	"Split chat section"
+	{
+		"#format" "{1:d},{2:d},{3:s}"
+		"en"  "{grey}Split {default}{1}{grey}/{default}{2}{grey} · {3}"
+		"chi" "{grey}分段 {default}{1}{grey}/{default}{2}{grey} · {3}"
+		"ru"  "{grey}Сплит {default}{1}{grey}/{default}{2}{grey} · {3}"
+	}
+	"Split chat total"
+	{
+		"#format" "{1:s}"
+		"en"  "{grey}Total {1}"
+		"chi" "{grey}累计 {1}"
+		"ru"  "{grey}Всего {1}"
+	}
+	"Split HUD section"
+	{
+		"#format" "{1:d},{2:d},{3:s}"
+		"en"  "Split {1}/{2}   {3}"
+		"chi" "分段 {1}/{2}   {3}"
+		"ru"  "Сплит {1}/{2}   {3}"
+	}
+	"Split HUD total"
+	{
+		"#format" "{1:s}"
+		"en"  "Total   {1}"
+		"chi" "累计   {1}"
+		"ru"  "Всего   {1}"
 	}
 	"Split view on"
 	{

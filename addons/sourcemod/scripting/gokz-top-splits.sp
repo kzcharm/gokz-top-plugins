@@ -1,4 +1,5 @@
 #include <sourcemod>
+#include <clientprefs>
 #include <sdktools>
 #include <sdkhooks>
 #include <movementapi>
@@ -8,6 +9,7 @@
 
 #undef REQUIRE_PLUGIN
 #include <gokz/racing>
+#include <gokz/top>
 #define REQUIRE_PLUGIN
 
 #pragma newdecls required
@@ -33,8 +35,8 @@ public Plugin myinfo =
 {
 	name = "GOKZ.TOP Course Splits",
 	author = "KZCharm",
-	description = "Section and cumulative deltas against local GOKZ personal bests",
-	version = "0.2.0",
+	description = "Versioned course splits and GOKZ.TOP personal best comparisons",
+	version = "0.6.2",
 	url = "https://gokz.top"
 };
 
@@ -62,22 +64,27 @@ enum struct SplitRun
 	int style;
 	int next;
 	int serial;
+	int finishTick;
 	int arrival[MAX_SPLITS + 1];
 	char guid[45];
 	char watermark[24];
 }
 SplitRun gRun[MAXPLAYERS + 1];
-int gMapEpoch;
+int gMapEpoch, gCourseID;
 char gBspHash[65], gSeedId[37], gSeedJson[65536];
 int gSeedMode, gSeedRevision, gSeedTiming;
 bool gSeedEnabled, gMapStarted;
 
+#include "gokz-top-splits/site.sp"
 #include "gokz-top-splits/database.sp"
 #include "gokz-top-splits/layout.sp"
 #include "gokz-top-splits/detection.sp"
+#include "gokz-top-splits/options.sp"
 #include "gokz-top-splits/display.sp"
 #include "gokz-top-splits/personal_best.sp"
 #include "gokz-top-splits/records.sp"
+#include "gokz-top-splits/api.sp"
+#include "gokz-top-splits/sound.sp"
 #include "gokz-top-splits/timing.sp"
 #include "gokz-top-splits/viewpoint.sp"
 #include "gokz-top-splits/outline.sp"
@@ -85,6 +92,9 @@ bool gSeedEnabled, gMapStarted;
 
 public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int errMax)
 {
+	RegPluginLibrary("gokz-top-splits");
+	CreateNative("GOKZTop_GetRunSplits", Native_GetRunSplits);
+	MarkNativeAsOptional("GOKZTop_GetHTTPConfig");
 	MarkNativeAsOptional("GOKZ_DB_GetRunGUID");
 	MarkNativeAsOptional("GOKZ_Relay_IsResumed");
 	MarkNativeAsOptional("GOKZ_Relay_IsRestoring");
@@ -97,8 +107,10 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int errMax)
 public void OnPluginStart()
 {
 	LoadTranslations("gokz-top-splits.phrases");
+	RegConsoleCmd("sm_splits", Command_Splits, "Open your split settings.");
 	HookEvent("player_spawn", Split_Spawn);
 	Records_Init();
+	Split_InitHud();
 	Review_Init();
 	for (int client = 1; client <= MaxClients; client++)
 		if (IsClientInGame(client)) OnClientPutInServer(client);
@@ -106,6 +118,8 @@ public void OnPluginStart()
 
 public void OnAllPluginsLoaded()
 {
+	TopMenu menu = GOKZ_GetOptionsTopMenu();
+	if (menu != null) GOKZ_OnOptionsMenuReady(menu);
 	if (gDB == null) SplitDB_Connect();
 	if (gMapStarted) SplitDB_Map();
 }
@@ -115,7 +129,9 @@ public void OnMapStart()
 	gMapStarted = true;
 	Layout_Clear();
 	Layout_Seed();
+	Site_Start();
 	Review_Map();
+	Sound_Map();
 	Detect_Map();
 	if (gDB != null) SplitDB_Map();
 }
@@ -123,6 +139,7 @@ public void OnMapStart()
 public void OnMapEnd()
 {
 	gMapStarted = false;
+	Site_Stop();
 	Layout_Clear();
 }
 
@@ -154,7 +171,11 @@ void Split_Loaded()
 			gCourseID, gLayoutId[i], i - 1, gCount[i] + 1);
 	}
 	for (int client = 1; client <= MaxClients; client++)
-		if (IsClientInGame(client)) PB_Load(client);
+	{
+		if (!IsClientInGame(client)) continue;
+		Review_Refresh(client);
+		PB_Load(client);
+	}
 }
 
 public void GOKZ_DB_OnClientSetup(int client, int steamID, bool cheater)
@@ -167,6 +188,7 @@ public void OnClientPutInServer(int client)
 	Split_Cancel(client);
 	PB_Clear(client);
 	Detect_Client(client);
+	Review_Refresh(client);
 	PB_Load(client);
 }
 
@@ -180,8 +202,14 @@ public void OnClientDisconnect(int client)
 public void GOKZ_OnOptionChanged(int client, const char[] option, any value)
 {
 	if (client < 1 || client > MaxClients) return;
+	if (Options_VisualChanged(option))
+	{
+		Review_Refresh(client, true);
+		return;
+	}
 	if (!StrEqual(option, gC_CoreOptionNames[Option_Mode]) && !StrEqual(option, gC_CoreOptionNames[Option_Style])) return;
 	Review_Reset(client);
+	Review_Refresh(client);
 	Split_Cancel(client);
 	PB_Clear(client);
 	if (IsClientInGame(client)) RequestFrame(PB_Refresh, GetClientSerial(client));

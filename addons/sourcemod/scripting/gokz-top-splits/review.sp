@@ -1,10 +1,12 @@
-// Private inspection of the timed intermediate markers. There is no separate
-// practice catalog, and the finish is owned by GOKZ.
+// Each viewer sees their own timed markers. Admin review overrides the
+// display temporarily and never writes to the player's saved preferences.
 #define REVIEW_NEARBY 3
 
 static int sBeam;
 static Handle sDrawing[MAXPLAYERS + 1];
 static int sLast[MAXPLAYERS + 1], sFrame[MAXPLAYERS + 1];
+static bool sNumbers[MAXPLAYERS + 1];
+static bool sReviewing[MAXPLAYERS + 1];
 
 void Review_Init()
 {
@@ -14,12 +16,14 @@ void Review_Init()
 
 void Review_Map()
 {
-	sBeam = gSeedJson[0] ? PrecacheModel("materials/sprites/laserbeam.vmt") : 0;
+	sBeam = PrecacheModel("materials/sprites/laserbeam.vmt");
 }
 
 void Review_Reset(int client)
 {
 	delete sDrawing[client];
+	sReviewing[client] = false;
+	sNumbers[client] = false;
 	sLast[client] = 0;
 	sFrame[client] = 0;
 }
@@ -37,11 +41,29 @@ static int Review_Slot(int client)
 	return slot >= 0 && gCount[slot] > 0 ? slot : -1;
 }
 
-static void Review_Enable(int client)
+static void Review_StartDrawing(int client)
 {
 	sFrame[client] = 0;
 	if (sDrawing[client] == null)
 		sDrawing[client] = CreateTimer(0.18, Review_Draw, GetClientSerial(client), TIMER_REPEAT);
+}
+
+void Review_Refresh(int client, bool changed = false)
+{
+	if (changed) sReviewing[client] = false;
+	if (sReviewing[client] || !IsClientInGame(client) || IsFakeClient(client)) return;
+	SplitView view = view_as<SplitView>(Options_Value(client, Pref_View));
+	sNumbers[client] = view == View_Numbered;
+	int slot = Layout_For(GOKZ_GetCoreOption(client, Option_Mode));
+	if (slot >= 0 && gCount[slot] && view != View_Off)
+		Review_StartDrawing(client);
+	else delete sDrawing[client];
+}
+
+static void Review_Enable(int client)
+{
+	sReviewing[client] = true;
+	Review_StartDrawing(client);
 }
 
 // Stagger one polygon per tick of this timer so a long map cannot flood
@@ -50,13 +72,17 @@ public Action Review_Draw(Handle timer, int serial)
 {
 	int client = GetClientFromSerial(serial);
 	if (!client || sDrawing[client] != timer) return Plugin_Stop;
-	int slot = Review_Authorized(client) ? Review_Slot(client) : -1;
-	if (slot == -1)
+	if (!IsClientInGame(client) || (sReviewing[client] && !Review_Authorized(client)))
 	{
 		sDrawing[client] = null;
+		sReviewing[client] = false;
 		sLast[client] = 0;
+		if (IsClientInGame(client)) Review_Refresh(client);
 		return Plugin_Stop;
 	}
+	// Bonus runs temporarily hide the main course. Resume when it is active.
+	int slot = Review_Slot(client);
+	if (slot < 0) return Plugin_Continue;
 
 	float eye[3], distance[REVIEW_NEARBY];
 	int nearby[REVIEW_NEARBY], count;
@@ -81,7 +107,7 @@ public Action Review_Draw(Handle timer, int serial)
 	if (count > 0)
 	{
 		int frame = sFrame[client] % count;
-		Outline_Draw(client, slot, nearby[frame], sBeam);
+		Outline_Draw(client, slot, nearby[frame], sBeam, sReviewing[client] || sNumbers[client]);
 		sFrame[client] = (frame + 1) % count;
 	}
 	return Plugin_Continue;
@@ -173,7 +199,8 @@ public Action Review_Visit(int client, int args)
 	Detect_Break(client);
 	TeleportPlayer(client, origin, angles, true, GetEntityMoveType(client) != MOVETYPE_NOCLIP);
 	sLast[client] = number;
-	Review_Enable(client);
+	// Preserve outlines-only when inspecting a marker.
+	if (sDrawing[client] == null) Review_Enable(client);
 	GOKZ_PrintToChat(client, true, "%t", "Split visited", number, gCount[slot]);
 	return Plugin_Handled;
 }

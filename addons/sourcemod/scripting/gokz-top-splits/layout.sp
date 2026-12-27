@@ -48,9 +48,26 @@ void Layout_Seed()
 {
 	gSeedJson[0] = '\0';
 	gBspHash[0] = '\0';
+	gSeedMode = -1;
 	char map[PLATFORM_MAX_PATH], display[PLATFORM_MAX_PATH], path[PLATFORM_MAX_PATH];
 	GetCurrentMap(map, sizeof(map));
 	GetMapDisplayName(map, display, sizeof(display));
+	FormatEx(path, sizeof(path), "maps/%s.bsp", map);
+	gSiteBytes = FileSize(path, true);
+	if (gSiteBytes <= 0) return;
+
+	// A hash-only manifest lets servers consume and cache API layouts
+	// without distributing a matching local course definition.
+	BuildPath(Path_SM, path, sizeof(path), "configs/gokz-top-splits/%s.sha256", display);
+	File manifest = OpenFile(path, "r");
+	if (manifest != null)
+	{
+		char line[96], parts[2][65];
+		if (manifest.ReadLine(line, sizeof(line)) && ExplodeString(line, " ", parts, 2, 65) == 2
+			&& SplitDB_Hex(parts[0], 64) && StringToInt(parts[1]) == gSiteBytes)
+			strcopy(gBspHash, sizeof(gBspHash), parts[0]);
+		delete manifest;
+	}
 	BuildPath(Path_SM, path, sizeof(path), "configs/gokz-top-splits/%s.json", display);
 	File file = OpenFile(path, "r");
 	if (file == null) return;
@@ -59,9 +76,8 @@ void Layout_Seed()
 	bool valid = file.ReadLine(header, sizeof(header));
 	TrimString(header);
 	valid = valid && ExplodeString(header, " ", fields, sizeof(fields), sizeof(fields[])) == 7;
-	valid = valid && Split_UUID(fields[0]) && strlen(fields[1]) == 64;
-	FormatEx(path, sizeof(path), "maps/%s.bsp", map);
-	valid = valid && StringToInt(fields[2]) > 0 && FileSize(path, true) == StringToInt(fields[2]);
+	valid = valid && Split_UUID(fields[0]) && SplitDB_Hex(fields[1], 64);
+	valid = valid && gSiteBytes == StringToInt(fields[2]) && (!gBspHash[0] || StrEqual(gBspHash, fields[1]));
 	gSeedMode = StringToInt(fields[3]);
 	gSeedRevision = StringToInt(fields[4]);
 	gSeedTiming = StringToInt(fields[5]);
@@ -82,7 +98,8 @@ void Layout_Seed()
 
 static bool Layout_Marker(JSON_Object obj, SplitMarker marker)
 {
-	if (obj == null || obj.GetKeyLength("key") >= sizeof(marker.key)) return false;
+	if (obj == null || obj.IsArray || obj.GetKeyType("key") != Type_String || obj.GetKeyLength("key") >= sizeof(marker.key)
+		|| obj.GetKeyType("version") != Type_Int || obj.GetKeyType("poly") != Type_Object) return false;
 	obj.GetString("key", marker.key, sizeof(marker.key));
 	if (!marker.key[0]) return false;
 	for (int j = 0; marker.key[j]; j++)
@@ -93,6 +110,7 @@ static bool Layout_Marker(JSON_Object obj, SplitMarker marker)
 	obj.GetString("kind", kind, sizeof(kind));
 	if (StrEqual(kind, "gate"))
 	{
+		if (obj.GetKeyType("axis") != Type_Int || obj.GetKeyType("sign") != Type_Int) return false;
 		marker.kind = Split_Gate;
 		marker.axis = obj.GetInt("axis");
 		marker.sign = obj.GetInt("sign");
@@ -101,6 +119,8 @@ static bool Layout_Marker(JSON_Object obj, SplitMarker marker)
 	else if (StrEqual(kind, "landing")) marker.kind = Split_Landing;
 	else if (StrEqual(kind, "teleport"))
 	{
+		if (obj.GetKeyType("hammer") != Type_Int || obj.GetKeyType("destination") != Type_String
+			|| obj.GetKeyLength("destination") >= sizeof(marker.destination)) return false;
 		marker.kind = Split_Teleport;
 		marker.hammer = obj.GetInt("hammer");
 		obj.GetString("destination", marker.destination, sizeof(marker.destination));
@@ -114,33 +134,46 @@ static bool Layout_Marker(JSON_Object obj, SplitMarker marker)
 	if (marker.count < 3 || marker.count > MAX_POINTS) return false;
 	for (int i = 0; i < marker.count; i++)
 	{
+		if (points.GetKeyTypeIndexed(i) != Type_Object) return false;
 		JSON_Object point = points.GetObjectIndexed(i);
-		if (point == null || point.Length != 3) return false;
+		if (point == null || !point.IsArray || point.Length != 3) return false;
 		for (int j = 0; j < 3; j++)
 		{
 			if (point.GetKeyTypeIndexed(j) == Type_Int) marker.xyz[3*i+j] = float(point.GetIntIndexed(j));
 			else if (point.GetKeyTypeIndexed(j) == Type_Float) marker.xyz[3*i+j] = point.GetFloatIndexed(j);
 			else return false;
+			if (!(FloatAbs(marker.xyz[3*i+j]) <= 65536.0)) return false;
 		}
+		if (marker.kind == Split_Landing && marker.xyz[3*i+2] != marker.xyz[2]) return false;
+		if (marker.kind == Split_Gate && marker.xyz[3*i+marker.axis] != marker.xyz[marker.axis]) return false;
 	}
 	return true;
 }
 
-static bool Layout_Parse(int slot, JSON_Object obj)
+// Slot -1 validates a candidate without editing the live layout.
+bool Layout_Parse(int slot, JSON_Object obj)
 {
-	if (obj == null || obj.GetInt("schema_version") != 1) return false;
+	if (obj == null || obj.IsArray || obj.GetKeyType("schema_version") != Type_Int || obj.GetInt("schema_version") != 1
+		|| obj.GetKeyType("is_unordered") != Type_Bool || obj.GetKeyType("markers") != Type_Object) return false;
 	JSON_Object marks = obj.GetObject("markers");
 	if (marks == null || !marks.IsArray || marks.Length > MAX_SPLITS) return false;
 	int count = marks.Length;
 	if (count && obj.GetBool("is_unordered")) return false;
+	char keys[MAX_SPLITS][32];
 	for (int i = 0; i < count; i++)
 	{
-		if (!Layout_Marker(marks.GetObjectIndexed(i), gMarks[slot][i])) return false;
-		Review_Geometry(gMarks[slot][i]);
+		SplitMarker mark;
+		if (marks.GetKeyTypeIndexed(i) != Type_Object || !Layout_Marker(marks.GetObjectIndexed(i), mark)) return false;
 		for (int j = 0; j < i; j++)
-			if (StrEqual(gMarks[slot][j].key, gMarks[slot][i].key)) return false;
+			if (StrEqual(keys[j], mark.key)) return false;
+		strcopy(keys[i], sizeof(keys[]), mark.key);
+		if (slot >= 0)
+		{
+			Review_Geometry(mark);
+			gMarks[slot][i] = mark;
+		}
 	}
-	gCount[slot] = count;
+	if (slot >= 0) gCount[slot] = count;
 	return true;
 }
 

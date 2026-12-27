@@ -34,6 +34,7 @@ void TestConfig(char[] url, int size, char[] key, int length)
 #if !defined JUMP_TEST_HTTP
 int requests;
 bool posting;
+bool simulatedTimeout;
 bool SimulateSend(Handle request)
 {
 	RequestFrame(CompleteRequest, request);
@@ -45,6 +46,11 @@ public void CompleteRequest(Handle request)
 	requests++;
 	bool upload = posting;
 	int status = requests == 1 ? 503 : upload ? 201 : 200;
+	if (upload && gOwnsCopy && !simulatedTimeout)
+	{
+		status = 408;
+		simulatedTimeout = true;
+	}
 	posting = status == 200;
 	if (upload)
 	{
@@ -55,6 +61,7 @@ public void CompleteRequest(Handle request)
 		delete input;
 	}
 	OnJobComplete(request, false, true, view_as<EHTTPStatusCode>(status), upload);
+	if (status == 408) Check(FileExists(gActivePath) && !gBusy, "HTTP 408 preserves the snapshot for retry");
 }
 
 bool SimulateSize(Handle request, int &size)
@@ -126,8 +133,9 @@ public void OnPluginStart()
 	BuildPath(Path_SM, path, sizeof(path), "%s/unsupported.replay", RP_DIRECTORY_JUMPS);
 	Check(!ReadJumpReplayUploadHeader(path, header), "reject non-normal style");
 	strcopy(gActiveEnvironment, sizeof(gActiveEnvironment), "https://example.test/api/v1");
-	char url[512]; JobURL("/v1/jumpstats/replay", url, sizeof(url));
-	Check(StrEqual(url, "https://example.test/api/v1/jumpstats/replay"), "version suffix");
+	char url[512];
+	Check(GOKZTop_BuildAPIURL(gActiveEnvironment, "/v1/jumpstats/replay", url, sizeof(url))
+		&& StrEqual(url, "https://example.test/api/v1/jumpstats/replay"), "version suffix");
 	JSON_Object body = json_decode("{\"eligible\":\n true}");
 	Check(body != null && body.GetKeyType("eligible") == Type_Bool && body.GetBool("eligible"), "JSON whitespace");
 	body.Cleanup(); delete body;
@@ -296,7 +304,7 @@ public Action VerifyUploads(Handle timer)
 	Check(FileExists(original) && FileExists(legacy), "original files preserved");
 	Check(!FileExists(snapshotPath), "completed snapshot removed");
 #if !defined JUMP_TEST_HTTP
-	Check(requests == 5, "two eligibility checks, one retry, two uploads");
+	Check(simulatedTimeout && requests == 7, "retry 503 eligibility and 408 upload, then complete both jobs");
 #endif
 	DirectoryListing listing = OpenDirectory(gQueueDir);
 	char name[128];

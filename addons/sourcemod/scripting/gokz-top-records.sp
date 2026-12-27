@@ -65,7 +65,7 @@ public void OnPluginStart()
 	gH_OnRecordCheck = new GlobalForward("GOKZTop_OnRecordStartChecked", ET_Ignore, Param_Cell, Param_Cell, Param_Cell);
 	gH_OnRecordAccepted = new GlobalForward("GOKZTop_OnRecordAccepted", ET_Ignore, Param_String, Param_String, Param_String, Param_Cell, Param_Cell, Param_Float, Param_Cell, Param_String);
 	gCV_Server = CreateConVar("gokz_top_records_server_id", "", "Deprecated: previous server UUID, used only to drain legacy queued jobs. New runs use the authenticated server SteamID.");
-	CreateConVar("gokz_top_records_spool_gib", "10", "Deprecated: run replays upload directly from their original paths; no new spool copies are created.", _, true, 0.0);
+	CreateConVar("gokz_top_records_spool_gib", "10", "Deprecated: only reusable and temporary stock replay paths require private snapshots.", _, true, 0.0);
 	gCV_ReplayTimeout = CreateConVar("gokz_top_records_replay_timeout", "900", "Total replay upload deadline in seconds; metadata requests retain their 60-second deadline.", _, true, 60.0, true, 3600.0);
 	BuildPath(Path_SM, gSpool, sizeof(gSpool), "data/gokz-top-records");
 	CreateDirectory(gSpool, 448);

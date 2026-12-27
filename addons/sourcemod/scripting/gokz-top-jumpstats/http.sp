@@ -1,10 +1,3 @@
-bool JobURL(const char[] path, char[] url, int length)
-{
-	char suffix[512]; strcopy(suffix, sizeof(suffix), path);
-	if (EndsWith(gActiveEnvironment, "/v1") || EndsWith(gActiveEnvironment, "/api/v1")) strcopy(suffix, sizeof(suffix), path[3]);
-	return Format(url, length, "%s%s", gActiveEnvironment, suffix) < length - 1;
-}
-
 bool ReplayDistanceAllowed(float distance)
 {
 	// Compare the same four-decimal distance that the ranking API sees.
@@ -62,7 +55,7 @@ void SendJobRequest(bool upload, const char[] endpoint)
 		return;
 	}
 	char url[1024];
-	if (!JobURL(endpoint, url, sizeof(url))) { FinishJob(422); return; }
+	if (!GOKZTop_BuildAPIURL(gActiveEnvironment, endpoint, url, sizeof(url))) { FinishJob(422); return; }
 	Handle request = SteamWorks_CreateHTTPRequest(upload ? k_EHTTPMethodPOST : k_EHTTPMethodGET, url);
 	if (request == null) { FinishJob(0); return; }
 	gActiveRequest = request;
@@ -116,7 +109,7 @@ void FinishJob(int status)
 {
 	if (status < 200 || status >= 300) LogMessage("[gokz-top-jumpstats] %s=%s attempt=%d status=%d", gReporting ? "report" : "job", gActiveID, gAttempts, status);
 	if (status == 401 || status == 403) ReleaseClaim("auth", 0);
-	else if (status == 0 || status == 429 || status >= 500)
+	else if (status == 0 || status == 408 || status == 429 || status >= 500)
 	{
 		int delay = gAttempts == 1 ? 5 : gAttempts == 2 ? 15 : gAttempts == 3 ? 60 : 300;
 		if (gAttempts >= 8) ReleaseClaim("exhausted", 0);

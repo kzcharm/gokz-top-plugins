@@ -18,7 +18,9 @@ public void GOKZ_OnTimerStart_Post(int client, int course)
 	}
 	Relay_ResetClient(client);
 	int mode = GOKZ_GetCoreOption(client, Option_Mode);
-	gRun[client] = mode >= 0 && mode <= 3 && GOKZ_GetCoreOption(client, Option_Style) == 0;
+	gGUID[client][0] = gServer[client][0] = '\0';
+	gRun[client] = mode >= 0 && mode <= 3 && GOKZ_GetCoreOption(client, Option_Style) == 0
+		&& GOKZTop_GetServerSteamID(gServer[client], sizeof(gServer[]));
 	if (!gRun[client]) return;
 	// A client actually running mode 3 proves NKZ support; never query index 3 on stock GOKZ.
 	gMode[client] = mode;
@@ -26,7 +28,6 @@ public void GOKZ_OnTimerStart_Post(int client, int course)
 	gValid[client] = gFreshMap && ServerSettingsValid() && ClientSettingsValid(client);
 	char key[256];
 	GOKZTop_GetHTTPConfig(gEnvironment[client], sizeof(gEnvironment[]), key, sizeof(key));
-	GOKZTop_GetServerSteamID(gServer[client], sizeof(gServer[]));
 	UUID_GenerateV7(gGUID[client], sizeof(gGUID[]));
 	if (GetFeatureStatus(FeatureType_Native, "GOKZ_DB_GetRunGUID") == FeatureStatus_Available)
 	{
@@ -42,7 +43,9 @@ JSON_Object Capture_Check(int client, int course, bool newRun = false)
 	GetCurrentMap(map, sizeof(map));
 	Format(bsp, sizeof(bsp), "maps/%s.bsp", map);
 	GetClientAuthId(client, AuthId_SteamID64, steam, sizeof(steam));
-	if (!GOKZTop_GetServerSteamID(server, sizeof(server))) return null;
+	// A temporary Steam outage must not erase a run that began authenticated.
+	// Dispatch checks the live identity again against the persisted server.
+	if (active ? !gServer[client][0] : !GOKZTop_GetServerSteamID(server, sizeof(server))) return null;
 	int mode = GOKZ_GetCoreOption(client, Option_Mode);
 	if (mode < 0 || mode > 3) return null;
 	JSON_Object body = new JSON_Object();

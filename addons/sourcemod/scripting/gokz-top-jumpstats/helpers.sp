@@ -1,15 +1,3 @@
-bool EndsWith(const char[] value, const char[] suffix)
-{
-	int valueLength = strlen(value);
-	int suffixLength = strlen(suffix);
-	if (suffixLength > valueLength)
-	{
-		return false;
-	}
-
-	return StrEqual(value[valueLength - suffixLength], suffix, false);
-}
-
 void ApplyCommonHeaders(Handle request, const char[] accept)
 {
 	SteamWorks_SetHTTPRequestHeaderValue(request, "Accept", accept);

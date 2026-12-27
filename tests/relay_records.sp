@@ -27,6 +27,7 @@
 #define GOKZ_OnOptionChanged ProbeRelayRecords_GOKZ_OnOptionChanged
 #define GOKZ_OnModeUnloaded ProbeRelayRecords_GOKZ_OnModeUnloaded
 #define GOKZ_RP_OnReplaySaved ProbeRelayRecords_GOKZ_RP_OnReplaySaved
+#define GOKZ_RP_OnRelayReplaySaved ProbeRelayRecords_GOKZ_RP_OnRelayReplaySaved
 #define GlobalAPI_OnRequestStarted ProbeRelayRecords_GlobalAPI_OnRequestStarted
 #define GlobalAPI_OnRequestFinished ProbeRelayRecords_GlobalAPI_OnRequestFinished
 #define OnClientPutInServer ProbeRelayRecords_OnClientPutInServer
@@ -89,6 +90,67 @@ void RejectMutation(const char[] key, int value)
 	Check(body == null, key);
 	completion.Cleanup(); delete completion; saved.Cleanup(); delete saved;
 }
+
+void WriteStockFixture(const char[] source, int account)
+{
+	File file = OpenFile(source, "wb");
+	file.WriteInt32(RP_MAGIC_NUMBER); file.WriteInt8(RP_FORMAT_VERSION); file.WriteInt8(ReplayType_Run);
+	file.WriteInt8(0); file.WriteInt8(10); file.WriteString("relay_test", false);
+	for (int i = 0; i < 3; i++) file.WriteInt32(0);
+	file.WriteInt8(0); file.WriteInt32(account); file.WriteInt8(2); file.WriteInt8(0);
+	for (int i = 0; i < 6; i++) file.WriteInt32(0);
+	file.WriteInt32(view_as<int>(35.288997)); file.WriteInt8(0); file.WriteInt32(1);
+	file.WriteInt8(42); // Deliberately leave an unaligned tail.
+	delete file;
+}
+
+void CheckStockReplays(const char[] source)
+{
+	char stockID[] = "01900000-0000-7000-8000-000000000003";
+	RecordJob fixture;
+	strcopy(fixture.id, sizeof(fixture.id), stockID);
+	strcopy(fixture.environment, sizeof(fixture.environment), sEnvironment);
+	strcopy(fixture.steam, sizeof(fixture.steam), "STEAM_1:0:123");
+	strcopy(fixture.state, sizeof(fixture.state), "accepted");
+	strcopy(fixture.payload, sizeof(fixture.payload), "{\"map_name\":\"workshop/2824447327/ReLaY_TeSt\",\"mode\":\"KZT\",\"stage\":0,\"time\":\"35.288\",\"teleports\":1}");
+	fixture.eligible = true;
+	Check(SaveJob(fixture), "ordinary workshop finish");
+	char expected[PLATFORM_MAX_PATH], actual[PLATFORM_MAX_PATH];
+	BuildPath(Path_SM, expected, sizeof(expected), "%s/relay_test/%s.replay", RP_DIRECTORY_RUNS, stockID);
+	RunReplayPath(fixture, actual, sizeof(actual));
+	Check(StrEqual(actual, expected), "recovery uses lowercase workshop display name");
+	strcopy(fixture.replay, sizeof(fixture.replay), expected);
+	Check(!NeedsRunSnapshot(fixture), "immutable UUID path requires no copy");
+	BuildPath(Path_SM, fixture.replay, sizeof(fixture.replay), "%s/relay_test/0_kzt_normal_nub.replay", RP_DIRECTORY_RUNS);
+	Check(NeedsRunSnapshot(fixture), "old mutable path requires validation before upload");
+	WriteStockFixture(source, 246);
+	GOKZ_RP_OnRelayReplaySaved(stockID, source);
+	Check(JobRead(stockID, fixture) && !fixture.replay[0], "unrelated path rejected by UUID event");
+	DeferMissingReplay(stockID);
+	GOKZ_RP_OnReplaySaved(0, ReplayType_Run, "relay_test", 0, 0, 35.2892, source, false);
+	Check(JobRead(stockID, fixture) && !fixture.replay[0], "different serialized millisecond does not match");
+	Check(GOKZ_RP_OnReplaySaved(0, ReplayType_Run, "relay_test", 0, 0, 35.288997, source, true) == Plugin_Continue, "recorder owns temporary original");
+	int due;
+	Check(JobRead(stockID, fixture) && gDue.GetValue(stockID, due) && due == 0, "matching truncated time wakes job");
+	FormatEx(expected, sizeof(expected), "%s/%s.snapshot", gSpool, stockID);
+	Check(StrEqual(fixture.replay, expected) && FileSize(expected) == FileSize(source), "entire stock replay copied");
+	WriteStockFixture(source, 248);
+	StockRun saved;
+	Check(ReadStockRun(expected, saved) && MatchesStockRun(fixture, saved), "another player's PB cannot replace queued evidence");
+	fixture.replay[0] = '\0'; SaveJob(fixture);
+	RecoverReplay(fixture);
+	Check(StrEqual(fixture.replay, expected), "recover published copy after interrupted job update");
+	DropJob(stockID);
+	Check(!FileExists(expected) && FileExists(source), "retirement removes only the private snapshot");
+	strcopy(fixture.replay, sizeof(fixture.replay), source); SaveJob(fixture);
+	Check(!SaveRunSnapshot(fixture, source) && !FileExists(expected), "pre-upgrade path already replaced by another player is refused");
+	fixture.replay[0] = '\0'; SaveJob(fixture);
+	WriteStockFixture(source, 246);
+	GOKZ_RP_OnReplaySaved(0, ReplayType_Run, "relay_test", 0, 0, 35.288997, source, false);
+	Check(JobRead(stockID, fixture) && StrEqual(fixture.replay, expected), "permanent stock PB also gets a private copy");
+	DropJob(stockID);
+}
+
 public void OnPluginStart()
 {
 	BuildPath(Path_SM, gSpool, sizeof(gSpool), "data/relay_records-fixture-%d", GetTime());
@@ -172,20 +234,10 @@ public void OnPluginStart()
 	Check(JobRead(sID, job), "read replay path");
 	Check(!job.replay[0], "unowned legacy file ignored");
 	DeleteFile(replay);
-	job.replay[0] = 0; job.relay = false; SaveJob(job);
-	file = OpenFile(source, "wb");
-	for (int i = 0; i < 6; i++) file.WriteInt8(0);
-	file.WriteInt8(0); file.WriteInt8(0);
-	for (int i = 0; i < 12; i++) file.WriteInt8(0);
-	file.WriteInt8(0);
-	file.WriteInt32(246); file.WriteInt8(2); delete file;
-	// Header: six-byte prefix, empty version/map, twelve fixed bytes, empty alias.
-	Check(GOKZ_RP_OnReplaySaved(0, ReplayType_Run, "relay_test", 0, 0, 123.456, source, true) == Plugin_Handled, "temporary original retained for retries");
-	Check(!FileExists(replay) && FileExists(source), "temporary original retained without a spool copy");
-	job.replay[0] = 0; SaveJob(job);
-	Check(GOKZ_RP_OnReplaySaved(0, ReplayType_Run, "relay_test", 0, 0, 123.456, source, false) == Plugin_Continue, "permanent original keeps normal callback behavior");
-	JobRead(sID, job); job.relay = true; SaveJob(job);
-	DeleteFile(source); DeleteFile(replay);
+	CheckStockReplays(source);
+	GOKZ_Relay_OnReplaySaved(sID, source);
+	JobRead(sID, job);
+	DeleteFile(source);
 	job.attempts = 4; job.due = 123; job.eligible = job.replayDone = true;
 	strcopy(job.canonical, sizeof(job.canonical), sID);
 	strcopy(job.state, sizeof(job.state), "accepted");

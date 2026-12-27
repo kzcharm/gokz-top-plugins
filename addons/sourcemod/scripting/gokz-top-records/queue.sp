@@ -21,7 +21,7 @@ enum struct RecordJob
 	char error[256];
 }
 
-StringMap gDue, gOwners;
+StringMap gDue, gOwners, gReplayDelays;
 
 ArrayList PlayerJobs(const char[] steam)
 {
@@ -42,6 +42,7 @@ void Queue_Init()
 {
 	gOwners = new StringMap();
 	gDue = new StringMap();
+	gReplayDelays = new StringMap();
 	gIDs = new ArrayList(ByteCountToCells(37));
 	char path[PLATFORM_MAX_PATH];
 	FormatEx(path, sizeof(path), "%s/v2-%d", gSpool, FindConVar("hostport").IntValue);
@@ -97,7 +98,19 @@ void IndexJob(const RecordJob job)
 	}
 	int old;
 	if (!gDue.GetValue(job.id, old)) gIDs.PushString(job.id);
+	gReplayDelays.Remove(job.id);
 	gDue.SetValue(job.id, StrEqual(job.state, "auth") ? gAuthGeneration : (StrEqual(job.state, "rejected") ? gRejectGeneration : job.due));
+}
+
+// Missing evidence is a scheduling concern. Keep the durable accepted job
+// intact and wake it on registration, or periodically if a callback was lost.
+void DeferMissingReplay(const char[] id)
+{
+	int delay;
+	delay = gReplayDelays.GetValue(id, delay) ? delay * 2 : 30;
+	if (delay > 900) delay = 900;
+	gReplayDelays.SetValue(id, delay);
+	gDue.SetValue(id, GetTime() + delay);
 }
 
 // Publish to the other slot so the last complete generation survives a crash,
@@ -138,6 +151,8 @@ void DropJob(const char[] id)
 		if (FileExists(path) && !DeleteFile(path)) return;
 	}
 	gDue.Remove(id);
+	gReplayDelays.Remove(id);
+	RemoveRunSnapshot(id);
 	ArrayList jobs = PlayerJobs(job.steam);
 	if (jobs == null) return;
 	int index = jobs.FindString(id);
@@ -162,7 +177,9 @@ void RecoverJobs()
 		if (!gDue.GetValue(name, due) && JobRead(name, job))
 		{
 			IndexJob(job);
-			if (StrEqual(job.state, "auth")) gDue.SetValue(name, gAuthGeneration - 2);
+			// A recovered auth pause predates this process. Retry once with the
+			// first matching live credentials regardless of key loading order.
+			if (StrEqual(job.state, "auth")) gDue.SetValue(name, 0);
 		}
 	}
 }
@@ -213,19 +230,17 @@ bool NextJob(const char[] environment, const char[] server, const char[] legacy,
 		if (!JobRead(id, job)) { gDue.SetValue(id, gRejectGeneration); return false; }
 		if (!StrEqual(job.environment, environment) || (!StrEqual(job.server, server) && (!legacy[0] || !StrEqual(job.server, legacy))))
 		{
-			if (due >= 0) gDue.SetValue(id, GetTime() + 60);
-			else IndexJob(job);
+			gDue.SetValue(id, GetTime() + 60);
 			return false;
 		}
-		if (due < 0)
+		if (StrEqual(job.state, "auth") || StrEqual(job.state, "rejected"))
 		{
-			if (!StrEqual(job.state, "auth") && !StrEqual(job.state, "rejected")) return false;
 			strcopy(job.state, sizeof(job.state), job.canonical[0] ? "accepted" : "record");
 			job.attempts = job.due = 0;
 			if (!SaveJob(job)) return false;
 		}
 		if (StrEqual(job.state, "done")) { DropJob(id); return false; }
-		if (job.eligible && !job.replay[0] && !job.replayDone) RecoverReplay(job);
+		if (job.eligible && !job.replayDone && (!job.replay[0] || !FileExists(job.replay))) RecoverReplay(job);
 		return true;
 	}
 	return false;

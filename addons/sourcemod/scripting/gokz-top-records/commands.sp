@@ -33,15 +33,15 @@ public Action Command_Check(int client, int args)
 	sCheckAuth[client] = sCheckMap[client] = sCheckPlayer[client] = false;
 	sCheckPlugins[client] = LibraryExists("gokz-anticheat") && LibraryExists("movementapi");
 	sCheckSettings[client] = gFreshMap && ServerSettingsValid();
-	JSON_Object body = Capture_Check(client, GOKZ_GetCourse(client));
+	char environment[512], key[256], url[768];
+	GOKZTop_GetHTTPConfig(environment, sizeof(environment), key, sizeof(key));
+	JSON_Object body = GOKZTop_BuildAPIURL(environment, "/v1/records/check", url, sizeof(url))
+		? Capture_Check(client, GOKZ_GetCourse(client)) : null;
 	if (body == null)
 	{
 		PrintCheckResult(client);
 		return Plugin_Handled;
 	}
-	char environment[512], key[256], url[768];
-	GOKZTop_GetHTTPConfig(environment, sizeof(environment), key, sizeof(key));
-	Format(url, sizeof(url), "%s/v1/records/check", environment);
 	// Count requests before sending: unsupported NKZ is never queried on stock GOKZ.
 	bool loaded[4];
 	for (int mode = 0; mode < 4; mode++)
@@ -72,10 +72,9 @@ public int Native_CheckRecordStart(Handle plugin, int numParams)
 
 	char environment[512], key[256], url[768];
 	GOKZTop_GetHTTPConfig(environment, sizeof(environment), key, sizeof(key));
-	if (!environment[0] || !key[0]) return 0;
+	if (!key[0] || !GOKZTop_BuildAPIURL(environment, "/v1/records/check", url, sizeof(url))) return 0;
 	JSON_Object body = Capture_Check(client, GetNativeCell(2), true);
 	if (body == null) return 0;
-	Format(url, sizeof(url), "%s/v1/records/check", environment);
 	static int nextId;
 	int id = ++nextId;
 	bool sent = SendRecordCheck(body, url, key, GetClientSerial(client), GOKZ_GetCoreOption(client, Option_Mode), id);

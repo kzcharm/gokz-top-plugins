@@ -23,6 +23,7 @@
 #define GOKZ_OnOptionChanged ProbeRecordHTTP_GOKZ_OnOptionChanged
 #define GOKZ_OnModeUnloaded ProbeRecordHTTP_GOKZ_OnModeUnloaded
 #define GOKZ_RP_OnReplaySaved ProbeRecordHTTP_GOKZ_RP_OnReplaySaved
+#define GOKZ_RP_OnRelayReplaySaved ProbeRecordHTTP_GOKZ_RP_OnRelayReplaySaved
 #define GlobalAPI_OnRequestStarted ProbeRecordHTTP_GlobalAPI_OnRequestStarted
 #define GlobalAPI_OnRequestFinished ProbeRecordHTTP_GlobalAPI_OnRequestFinished
 #define OnClientPutInServer ProbeRecordHTTP_OnClientPutInServer
@@ -40,7 +41,7 @@ void TestHTTPConfig(char[] url, int urlLength, char[] key, int keyLength)
 {
  strcopy(url, urlLength, "http://127.0.0.1:18092"); strcopy(key, keyLength, "fixture-only");
 }
-void TestServerIdentity(char[] server, int capacity) { strcopy(server, capacity, "85568392936085241"); }
+bool TestServerIdentity(char[] server, int capacity) { strcopy(server, capacity, "85568392936085241"); return true; }
 void Check(bool condition, const char[] label)
 {
  if (!condition) SetFailState("record-http-test: %s", label);
@@ -49,9 +50,9 @@ void Check(bool condition, const char[] label)
 public void OnPluginStart()
 {
  BuildPath(Path_SM, gSpool, sizeof(gSpool), "data/record_http-fixture-%d", GetTime());
-	CreateDirectory(gSpool, 448);
-	Queue_Init();
-	Check(gDue != null, "private file queue");
+ CreateDirectory(gSpool, 448);
+ Queue_Init();
+ Check(gDue != null, "private file queue");
  Eligibility_Init();
  gCV_Server = CreateConVar("gokz_top_records_http_test_server", "");
  gCV_ReplayTimeout = CreateConVar("gokz_top_records_http_test_timeout", "900");

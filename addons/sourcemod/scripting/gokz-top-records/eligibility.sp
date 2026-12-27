@@ -6,15 +6,17 @@ enum RecordFilterDecision
 	RecordFilters_Unsupported
 };
 
-static StringMap sFilterFlags, sFilterNext;
+static StringMap sFilterFlags, sFilterNext, sFilterFreshUntil;
 static bool sFilterBusy;
 
 void Eligibility_Init()
 {
 	delete sFilterFlags;
 	delete sFilterNext;
+	delete sFilterFreshUntil;
 	sFilterFlags = new StringMap();
 	sFilterNext = new StringMap();
+	sFilterFreshUntil = new StringMap();
 }
 
 void Eligibility_Key(const char[] environment, const char[] map, char[] key, int capacity)
@@ -53,11 +55,18 @@ bool Eligibility_Load(const char[] environment, const char[] map, int flags[256]
 	return valid;
 }
 
-void Eligibility_Store(const char[] environment, const char[] map, const int flags[256])
+void Eligibility_Store(const char[] environment, const char[] map, const int flags[256], bool refreshed = true)
 {
 	char key[1024];
 	Eligibility_Key(environment, map, key, sizeof(key));
-	sFilterNext.SetValue(key, GetTime() + 60);
+	// A single record rejection only revokes its own bits. It does not refresh
+	// unrelated eligibility decisions or extend the lifetime of an old denial.
+	if (refreshed)
+	{
+		int expires = GetTime() + 60;
+		sFilterNext.SetValue(key, expires);
+		sFilterFreshUntil.SetValue(key, expires);
+	}
 	int previous[256];
 	bool changed = !sFilterFlags.GetArray(key, previous, sizeof(previous));
 	for (int i; i < sizeof(previous) && !changed; i++) changed = previous[i] != flags[i];
@@ -84,7 +93,12 @@ RecordFilterDecision Eligibility_Check(const char[] environment, const char[] ma
 	bool known = Eligibility_Load(environment, map, flags);
 	Eligibility_Ensure(environment, map);
 	if (!known) return RecordFilters_Unknown;
-	return flags[stage] & Eligibility_Mask(mode, teleports) ? RecordFilters_Supported : RecordFilters_Unsupported;
+	if (flags[stage] & Eligibility_Mask(mode, teleports)) return RecordFilters_Supported;
+	// Disk snapshots and failed refreshes can never authorize dropping a finish.
+	char key[1024];
+	int expires;
+	Eligibility_Key(environment, map, key, sizeof(key));
+	return sFilterFreshUntil.GetValue(key, expires) && expires > GetTime() ? RecordFilters_Unsupported : RecordFilters_Unknown;
 }
 
 RecordFilterDecision Eligibility_Payload(const char[] environment, const char[] payload)
@@ -140,7 +154,7 @@ void Eligibility_Request(const char[] environment, const char[] map, int mapID)
 		encoded[written] = '\0';
 		Format(path, sizeof(path), "/v0/maps/name/%s", encoded);
 	}
-	Format(url, sizeof(url), "%s%s", environment, path);
+	if (!GOKZTop_BuildAPIURL(environment, path, url, sizeof(url))) return;
 	Handle request = SteamWorks_CreateHTTPRequest(k_EHTTPMethodGET, url);
 	if (request == null) return;
 	DataPack context = new DataPack();
@@ -246,7 +260,7 @@ void Eligibility_RejectQueued(const char[] id)
 		if (stage >= 0 && stage < 256 && mode >= 0 && Eligibility_Load(environment, map, flags))
 		{
 			flags[stage] &= ~Eligibility_Mask(mode, body.GetInt("teleports"));
-			Eligibility_Store(environment, map, flags);
+			Eligibility_Store(environment, map, flags, false);
 		}
 		Eligibility_Key(environment, map, key, sizeof(key));
 		sFilterNext.SetValue(key, 0);

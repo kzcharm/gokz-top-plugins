@@ -24,6 +24,7 @@
 #define GOKZ_OnOptionChanged ProbeRecordFilters_GOKZ_OnOptionChanged
 #define GOKZ_OnModeUnloaded ProbeRecordFilters_GOKZ_OnModeUnloaded
 #define GOKZ_RP_OnReplaySaved ProbeRecordFilters_GOKZ_RP_OnReplaySaved
+#define GOKZ_RP_OnRelayReplaySaved ProbeRecordFilters_GOKZ_RP_OnRelayReplaySaved
 #define GlobalAPI_OnRequestStarted ProbeRecordFilters_GlobalAPI_OnRequestStarted
 #define GlobalAPI_OnRequestFinished ProbeRecordFilters_GlobalAPI_OnRequestFinished
 #define OnClientPutInServer ProbeRecordFilters_OnClientPutInServer
@@ -33,13 +34,15 @@
 #undef OnPluginStart
 
 int gAssertions, gGets, gPosts;
-char gTestEnvironment[] = "https://records-filters.invalid";
+char gTestEnvironment[] = "https://records-filters.invalid/api/v1/";
 char gTestServer[] = "85568392936085241";
+char gTestURL[1600];
 
 Handle TestCreateRequest(EHTTPMethod method, const char[] url)
 {
 	if (method == k_EHTTPMethodGET) gGets++;
 	else gPosts++;
+	strcopy(gTestURL, sizeof(gTestURL), url);
 	if (!url[0]) SetFailState("Missing synthetic request URL");
 	return null;
 }
@@ -181,6 +184,45 @@ public void OnPluginStart()
 	Eligibility_RejectQueued(id1);
 	Check(Jobs() == 0, "zero-TP filter rejection is also discarded");
 	Check(Eligibility_Check(gTestEnvironment, "changed", 0, 2, 0) == RecordFilters_Unsupported, "zero-TP rejection revokes both filter categories");
+	// A persisted denial has no fresh proof. A failed refresh must not extend it.
+	Eligibility_Init();
+	gIDs.Clear(); gCursor = gGets = gPosts = 0;
+	Check(Queue_Insert(id1, gTestEnvironment, gTestServer, unsupported, ""), "cold negative retains finish");
+	CheckState(id1, "filters");
+	Check(StrEqual(gTestURL, "https://records-filters.invalid/api/v0/maps/name/vnl_test"), "v0 lookup replaces base version");
+	HTTP_Next();
+	Check(Jobs() == 1 && gGets == 1 && gPosts == 0, "failed refresh leaves negative undecided");
+	flags[0] = 3 << 4;
+	Eligibility_Store(gTestEnvironment, "vnl_test", flags);
+	gDue.SetValue(id1, 0); HTTP_Next();
+	Check(gPosts == 1 && StrEqual(gTestURL, "https://records-filters.invalid/api/v1/records"), "new approval dispatches retained run to v1");
+	DropJob(id1); gIDs.Clear(); gCursor = gPosts = 0;
+	// Recover an old auth pause both before and after the first valid key loads.
+	gAuthKey[0] = '\0'; gAuthGeneration = -1;
+	for (int batch; batch < 2; batch++)
+	{
+		InsertFixture(id1, unsupported, "auth");
+		gDue.Clear(); gIDs.Clear(); delete gRecovery; gRecovery = OpenDirectory(gSpool);
+		while (gRecovery != null) RecoverJobs();
+		HTTP_Next();
+		Check(gPosts == batch + 1, "recovered auth resumes with current key");
+		Queue_State(id1, "auth", 0); HTTP_Next();
+		Check(gPosts == batch + 1, "fresh auth pause waits for a new key");
+		DropJob(id1); gIDs.Clear();
+	}
+	gPosts = 0;
+	InsertFixture(id1, unsupported, "accepted", id1);
+	JobRead(id1, job); job.eligible = true; SaveJob(job);
+	int generation = job.generation, due;
+	HTTP_Next();
+	Check(gDue.GetValue(id1, due) && due > GetTime(), "missing replay scheduled");
+	gDue.SetValue(id1, 0); HTTP_Next();
+	Check(gDue.GetValue(id1, due) && due >= GetTime() + 59, "missing replay delay increases");
+	Check(gPosts == 0 && JobRead(id1, job) && job.generation == generation, "waiting never rewrites the accepted job");
+	Check(RegisterReplay(id1, externalPath) && gDue.GetValue(id1, due) && due == 0, "late replay wakes job immediately");
+	HTTP_Next();
+	Check(gPosts == 1 && StrContains(gTestURL, "/replay") > 0, "late replay dispatches");
+	DropJob(id1);
 	DeleteFile(externalPath); DeleteFile(privatePath);
 	LogMessage("[record-filters-test] PASS assertions=%d", gAssertions);
 }

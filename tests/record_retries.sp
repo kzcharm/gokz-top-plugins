@@ -21,6 +21,7 @@
 #define GOKZ_OnOptionChanged ProbeRecordRetries_GOKZ_OnOptionChanged
 #define GOKZ_OnModeUnloaded ProbeRecordRetries_GOKZ_OnModeUnloaded
 #define GOKZ_RP_OnReplaySaved ProbeRecordRetries_GOKZ_RP_OnReplaySaved
+#define GOKZ_RP_OnRelayReplaySaved ProbeRecordRetries_GOKZ_RP_OnRelayReplaySaved
 #define GlobalAPI_OnRequestStarted ProbeRecordRetries_GlobalAPI_OnRequestStarted
 #define GlobalAPI_OnRequestFinished ProbeRecordRetries_GlobalAPI_OnRequestFinished
 #define OnClientPutInServer ProbeRecordRetries_OnClientPutInServer
@@ -61,9 +62,9 @@ void Response(const char[] state, int status, const char[] expected)
 public void OnPluginStart()
 {
  BuildPath(Path_SM, gSpool, sizeof(gSpool), "data/record_retries-fixture-%d", GetTime());
-	CreateDirectory(gSpool, 448);
-	Queue_Init();
-	Check(gDue != null, "private file queue");
+ CreateDirectory(gSpool, 448);
+ Queue_Init();
+ Check(gDue != null, "private file queue");
  RecordJob job;
  strcopy(job.id, sizeof(job.id), sID);
  strcopy(job.environment, sizeof(job.environment), "http://127.0.0.1");

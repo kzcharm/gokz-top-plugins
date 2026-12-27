@@ -50,6 +50,7 @@
 #define GOKZ_OnOptionChanged ProbeRelayLifecycle_GOKZ_OnOptionChanged
 #define GOKZ_OnModeUnloaded ProbeRelayLifecycle_GOKZ_OnModeUnloaded
 #define GOKZ_RP_OnReplaySaved ProbeRelayLifecycle_GOKZ_RP_OnReplaySaved
+#define GOKZ_RP_OnRelayReplaySaved ProbeRelayLifecycle_GOKZ_RP_OnRelayReplaySaved
 #define GlobalAPI_OnRequestStarted ProbeRelayLifecycle_GlobalAPI_OnRequestStarted
 #define GlobalAPI_OnRequestFinished ProbeRelayLifecycle_GlobalAPI_OnRequestFinished
 #define OnClientPutInServer ProbeRelayLifecycle_OnClientPutInServer
@@ -97,7 +98,7 @@ bool TestAuth(int client, AuthIdType type, char[] auth, int capacity, bool valid
 	return true;
 }
 void TestConfig(char[] url, int urlCapacity, char[] key, int keyCapacity) { strcopy(url, urlCapacity, "https://relay-test.invalid"); strcopy(key, keyCapacity, "synthetic"); }
-bool TestServer(char[] id, int capacity) { strcopy(id, capacity, sServer); return sServer[0] != '\0'; }
+bool TestServer(char[] id, int capacity) { strcopy(id, capacity, sServer); return sServer[0] != '\0' && !StrEqual(sServer, "1"); }
 int TestOption(int client, Option option) { return client == 1 && option == Option_Mode ? 2 : 0; }
 int TestModeVersion(int mode) { return mode == 2 ? 2172 : 0; }
 int TestCourse(int client) { return client == 1 ? 0 : -1; }
@@ -300,6 +301,24 @@ public void OnPluginStart()
 	Check(!gValid[1] && !after[0], "legacy runtime version cannot qualify live resume"); sAPIVersion = 2;
 	Fresh(); GOKZ_OnTimerStart_Post(1, 0); GOKZ_OnTimerEnd_Post(1, 0, 12.0, 0);
 	Check(Jobs() == 1 && !gRun[1], "genuine fresh start and normal finish still queue once");
+	DropJob(gGUID[1]); gIDs.Clear();
+	Fresh(); strcopy(sServer, sizeof(sServer), "1");
+	GOKZ_OnTimerStart_Post(1, 0);
+	Check(!gRun[1] && !gGUID[1][0], "unauthenticated starts cannot claim a previous identity");
+	Fresh(); GOKZ_OnTimerStart_Post(1, 0);
+	strcopy(sServer, sizeof(sServer), "1");
+	GOKZ_OnTimerEnd_Post(1, 0, 12.0, 0);
+	RecordJob offline;
+	Check(JobRead(gGUID[1], offline) && StrEqual(offline.server, "85568392936085241"), "offline finish retained for authenticated server");
+	JSON_Object payload = json_decode(offline.payload);
+	char server[37]; payload.GetString("server_id", server, sizeof(server));
+	Check(StrEqual(server, offline.server), "offline payload uses starting server");
+	payload.Cleanup(); delete payload;
+	HTTP_Next(); // The synthetic request factory fails the probe on any dispatch.
+	Check(!NextJob("https://relay-test.invalid", "85568392935952222", "", offline), "another server cannot dispatch the finish");
+	gDue.SetValue(gGUID[1], 0);
+	Check(NextJob("https://relay-test.invalid", "85568392936085241", "", offline), "original server can resume dispatch");
+	DropJob(gGUID[1]);
 	PrintToServer("[relay-lifecycle-test] PASS assertions=%d", sAssertions);
 
 }

@@ -84,31 +84,3 @@ bool CaptureLegacyPB(const char[] path, int account, int type, int mode, float d
 	DeleteFile(copy);
 	return false;
 }
-
-bool SnapshotLegacy(const char[] source, const char[] destination)
-{
-	int size = FileSize(source);
-	if (size <= 0 || size > 16 * 1024 * 1024 || FileExists(destination)) return false;
-	File input = OpenFile(source, "rb");
-	if (input == null) return false;
-	File output = OpenFile(destination, "wb");
-	if (output == null)
-	{
-		delete input;
-		return false;
-	}
-	static int buffer[4096];
-	int remaining = size;
-	while (remaining > 0)
-	{
-		int count = remaining < sizeof(buffer) ? remaining : sizeof(buffer);
-		if (input.Read(buffer, count, 1) != count || !output.Write(buffer, count, 1)) break;
-		remaining -= count;
-	}
-	bool ok = !remaining && output.Flush() && FileSize(source) == size;
-	delete output;
-	delete input;
-	if (ok && FileSize(destination) == size) return true;
-	DeleteFile(destination);
-	return false;
-}

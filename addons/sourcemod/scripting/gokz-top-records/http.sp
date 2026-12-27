@@ -2,8 +2,7 @@ void HTTP_Next()
 {
 	char environment[512], key[256], server[37];
 	GOKZTop_GetHTTPConfig(environment, sizeof(environment), key, sizeof(key));
-	GOKZTop_GetServerSteamID(server, sizeof(server));
-	if (!key[0] || !server[0]) return;
+	if (!key[0] || !GOKZTop_GetServerSteamID(server, sizeof(server))) return;
 	char legacy[37];
 	gCV_Server.GetString(legacy, sizeof(legacy));
 	if (!IsRecordUUID(legacy)) legacy[0] = '\0';
@@ -26,7 +25,12 @@ void HTTP_Next()
 	{
 		RecordFilterDecision decision = Eligibility_Payload(environment, payload);
 		if (decision == RecordFilters_Unsupported) { Eligibility_Discard(id); return; }
-		if (decision == RecordFilters_Unknown) { Queue_State(id, "filters", GetTime() + 15, "Waiting for map record filters"); return; }
+		if (decision == RecordFilters_Unknown)
+		{
+			if (StrEqual(state, "filters")) gDue.SetValue(id, GetTime() + 15);
+			else Queue_State(id, "filters", GetTime() + 15, "Waiting for map record filters");
+			return;
+		}
 		if (StrEqual(state, "filters")) Queue_State(id, "record", 0);
 		strcopy(state, sizeof(state), "record");
 	}
@@ -43,18 +47,25 @@ void HTTP_Next()
 		}
 		else if (eligible && !replayDone && replay[0] && FileExists(replay))
 		{
+			if (NeedsRunSnapshot(job))
+			{
+				if (!SaveRunSnapshot(job, replay)) DeferMissingReplay(id);
+				return;
+			}
 			strcopy(state, sizeof(state), "replay");
 			Format(path, sizeof(path), "/v1/records/%s/replay", canonical);
 		}
 		else
 		{
-			Queue_State(id, (upstream > 0 || (eligible && !replayDone)) ? "accepted" : "done", GetTime() + 30);
+			if (upstream > 0) Queue_State(id, "accepted", GetTime() + 30);
+			else if (eligible && !replayDone) DeferMissingReplay(id);
+			else Queue_State(id, "done", 0);
 			return;
 		}
 		method = k_EHTTPMethodPUT;
 	}
 	char url[768];
-	Format(url, sizeof(url), "%s%s", environment, path);
+	if (!GOKZTop_BuildAPIURL(environment, path, url, sizeof(url))) return;
 	Handle request = SteamWorks_CreateHTTPRequest(method, url);
 	if (request == null) return;
 	DataPack pack = new DataPack();

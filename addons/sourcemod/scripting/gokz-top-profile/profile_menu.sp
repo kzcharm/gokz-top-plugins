@@ -1,7 +1,7 @@
 #define PROFILE_ITEM_MODE "mode"
 #define PROFILE_ITEM_RANK "rank"
 
-int gI_ProfileTarget[MAXPLAYERS + 1];
+int gI_ProfileTargetUserId[MAXPLAYERS + 1];
 int gI_ProfileMode[MAXPLAYERS + 1];
 bool gB_ProfileWaitingForUpdate[MAXPLAYERS + 1];
 
@@ -9,30 +9,44 @@ void ShowProfile(int client, int player = 0)
 {
 	if (player != 0)
 	{
-		gI_ProfileTarget[client] = player;
-		gI_ProfileMode[client] = GetClientDisplayMode(player);
+		int userId = GetClientUserId(player);
+		int mode = GetClientDisplayMode(player);
+		if (gI_ProfileTargetUserId[client] != userId || gI_ProfileMode[client] != mode)
+		{
+			gB_ProfileWaitingForUpdate[client] = false;
+		}
+		gI_ProfileTargetUserId[client] = userId;
+		gI_ProfileMode[client] = mode;
 	}
 
-	int target = gI_ProfileTarget[client];
+	int target = GetClientOfUserId(gI_ProfileTargetUserId[client]);
 	int dataMode = GetProfileDataScope(gI_ProfileMode[client]);
 	if (!IsValidClient(target))
 	{
+		gB_ProfileWaitingForUpdate[client] = false;
 		return;
 	}
 
 	if (!gB_GokzTop)
 	{
-		GOKZ_PrintToChat(client, false, "%s{default}Leaderboard system not available.", GOKZ_TOP_CHAT_PREFIX);
+		GOKZ_PrintToChat(client, false, "%s%t", GOKZ_TOP_CHAT_PREFIX, "Profile - Unavailable");
 		return;
 	}
 
 	if (!GOKZTop_IsLeaderboardDataLoaded(target, dataMode))
 	{
-		if (!gB_ProfileWaitingForUpdate[client])
+		bool pending = GOKZTop_IsLeaderboardDataPending(target, dataMode);
+		if (pending && gB_ProfileWaitingForUpdate[client]) return;
+		// A failed dispatch may still have a transport retry queued in core.
+		gB_ProfileWaitingForUpdate[client] = pending || GOKZTop_RefreshLeaderboardData(target, dataMode)
+			|| GOKZTop_IsLeaderboardDataPending(target, dataMode);
+		if (gB_ProfileWaitingForUpdate[client])
 		{
-			GOKZTop_RefreshLeaderboardData(target, dataMode);
-			gB_ProfileWaitingForUpdate[client] = true;
-			GOKZ_PrintToChat(client, false, "%s{default}Profile data is loading...", GOKZ_TOP_CHAT_PREFIX);
+			GOKZ_PrintToChat(client, false, "%s%t", GOKZ_TOP_CHAT_PREFIX, "Profile - Loading");
+		}
+		else
+		{
+			GOKZ_PrintToChat(client, false, "%s%t", GOKZ_TOP_CHAT_PREFIX, "Profile - Retry");
 		}
 		return;
 	}
@@ -148,23 +162,24 @@ void FormatIntWithCommas(int value, char[] buffer, int maxLength)
 
 void Profile_OnClientConnected(int client)
 {
-	gI_ProfileTarget[client] = 0;
+	gI_ProfileTargetUserId[client] = 0;
 	gI_ProfileMode[client] = Mode_KZTimer;
 	gB_ProfileWaitingForUpdate[client] = false;
 }
 
 void Profile_OnClientDisconnect(int client)
 {
-	gI_ProfileTarget[client] = 0;
+	gI_ProfileTargetUserId[client] = 0;
 	gB_ProfileWaitingForUpdate[client] = false;
 }
 
 void Profile_OnLeaderboardDataFetched(int player, int mode)
 {
+	int userId = GetClientUserId(player);
 	for (int client = 1; client <= MaxClients; client++)
 	{
 		if (gB_ProfileWaitingForUpdate[client]
-			&& gI_ProfileTarget[client] == player
+			&& gI_ProfileTargetUserId[client] == userId
 			&& GetProfileDataScope(gI_ProfileMode[client]) == mode)
 		{
 			ShowProfile(client);
@@ -208,7 +223,8 @@ public int MenuHandler_Profile(Menu menu, MenuAction action, int client, int ite
 
 void ShowRankInfo(int client)
 {
-	int target = gI_ProfileTarget[client];
+	int target = GetClientOfUserId(gI_ProfileTargetUserId[client]);
+	if (!IsValidClient(target)) return;
 	int mode = gI_ProfileMode[client];
 	int dataScope = GetProfileDataScope(mode);
 	float rating = gB_GokzTop ? GOKZTop_GetRating(target, dataScope) : 0.0;

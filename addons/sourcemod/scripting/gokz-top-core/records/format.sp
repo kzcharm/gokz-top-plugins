@@ -359,13 +359,13 @@ void NormalizeRecordClientLanguage(const char[] input, char[] buffer, int maxLen
 
 int FormatDuration(char[] buffer, int maxLength, float duration)
 {
-	int hours = RoundToFloor(duration / 3600.0);
-	duration -= hours * 3600.0;
-	int minutes = RoundToFloor(duration / 60.0);
-	duration -= minutes * 60.0;
-	int seconds = RoundToFloor(duration);
-	duration -= seconds;
-	int centiseconds = RoundToFloor(duration * 100.0);
+	// API times have millisecond precision. Recover that integer before
+	// truncating to hundredths so 16.910 cannot become 16.90.
+	int milliseconds = RoundToNearest(duration * 1000.0);
+	int hours = milliseconds / 3600000;
+	int minutes = milliseconds / 60000 % 60;
+	int seconds = milliseconds / 1000 % 60;
+	int centiseconds = milliseconds / 10 % 100;
 
 	if (hours > 0)
 	{

@@ -65,6 +65,24 @@
 		"en"		"Steam Group"
 		"chi"		"Steam组"
 	}
+	"Profile - Loading"
+	{
+		"en"		"{grey}Loading profile…"
+		"chi"		"{grey}正在加载个人资料…"
+		"ru"		"{grey}Загрузка профиля…"
+	}
+	"Profile - Retry"
+	{
+		"en"		"{yellow}Couldn’t load the profile. Please try again"
+		"chi"		"{yellow}个人资料加载失败，请重试"
+		"ru"		"{yellow}Не удалось загрузить профиль. Попробуй ещё раз"
+	}
+	"Profile - Unavailable"
+	{
+		"en"		"{red}The leaderboard is unavailable"
+		"chi"		"{red}排行榜暂不可用"
+		"ru"		"{red}Таблица лидеров недоступна"
+	}
 	"Profile Menu - Title"
 	{
 		"en"		"Profile"

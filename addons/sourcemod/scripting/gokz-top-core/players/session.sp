@@ -12,11 +12,11 @@ void StartSession(int client)
 
 	UUID_GenerateV7(gC_SessionID[client], sizeof(gC_SessionID[]));
 	GOKZTopPlayers_GetClientIPv4(client, gC_PlayerIP[client], sizeof(gC_PlayerIP[]));
-	GOKZTopPlayers_FormatLocalISOTime(gC_ConnectedAt[client], sizeof(gC_ConnectedAt[]));
-	GOKZTopPlayers_GetClientLanguageCode(client, gC_ClientLanguage[client], sizeof(gC_ClientLanguage[]));
+	GOKZTop_FormatLocalISOTime(gC_ConnectedAt[client], sizeof(gC_ConnectedAt[]), GetTime());
+	gC_ClientLanguage[client][0] = '\0';
 
 	gB_SessionActive[client] = true;
-	gB_ConnectSent[client] = false;
+	gRegistration[client] = Registration_Unsent;
 
 	if (QueryClientConVar(client, "cl_language", OnClientLanguageQueried) == QUERYCOOKIE_FAILED)
 	{
@@ -30,10 +30,10 @@ void StartSession(int client)
 
 void EndSession(int client)
 {
-	if (gB_ConnectSent[client])
+	if (gRegistration[client] == Registration_Dispatched || gRegistration[client] == Registration_Confirmed)
 	{
 		char disconnectAt[GOKZ_TOP_TIMESTAMP_LENGTH];
-		GOKZTopPlayers_FormatLocalISOTime(disconnectAt, sizeof(disconnectAt));
+		GOKZTop_FormatLocalISOTime(disconnectAt, sizeof(disconnectAt), GetTime());
 
 		SendDisconnectEvent(client, disconnectAt);
 	}
@@ -44,12 +44,23 @@ void EndSession(int client)
 void ClearSession(int client)
 {
 	gB_SessionActive[client] = false;
-	gB_ConnectSent[client] = false;
+	gRegistration[client] = Registration_Unsent;
 	gC_SessionID[client][0] = '\0';
 	gC_PlayerSteamID64[client][0] = '\0';
 	gC_PlayerIP[client][0] = '\0';
 	gC_ConnectedAt[client][0] = '\0';
 	gC_ClientLanguage[client][0] = '\0';
+}
+
+void RetryPendingSessions()
+{
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (!gB_SessionActive[client] || !IsClientInGame(client)) continue;
+		// An explicit key reload can resume a rejected or exhausted registration.
+		if (gRegistration[client] == Registration_Failed) gRegistration[client] = Registration_Unsent;
+		SendConnectEventOnce(client);
+	}
 }
 
 public Action Timer_SendHeartbeats(Handle timer)
@@ -67,7 +78,8 @@ public Action Timer_SendHeartbeats(Handle timer)
 			continue;
 		}
 
-		SendHeartbeatEvent(client);
+		if (gRegistration[client] == Registration_Confirmed) SendHeartbeatEvent(client);
+		else if (gRegistration[client] == Registration_Unsent) SendConnectEventOnce(client);
 	}
 
 	return Plugin_Continue;
@@ -75,7 +87,7 @@ public Action Timer_SendHeartbeats(Handle timer)
 
 public void OnClientLanguageQueried(QueryCookie cookie, int client, ConVarQueryResult result, const char[] cvarName, const char[] cvarValue)
 {
-	if (!gB_SessionActive[client] || gB_ConnectSent[client])
+	if (!gB_SessionActive[client] || gRegistration[client] != Registration_Unsent)
 	{
 		return;
 	}
@@ -99,7 +111,7 @@ public void OnClientLanguageQueried(QueryCookie cookie, int client, ConVarQueryR
 public Action Timer_SendConnectFallback(Handle timer, any userid)
 {
 	int client = GetClientOfUserId(userid);
-	if (client != 0 && gB_SessionActive[client] && !gB_ConnectSent[client])
+	if (client != 0 && gB_SessionActive[client] && !gC_ClientLanguage[client][0])
 	{
 		GOKZTopPlayers_GetServerLanguageCode(gC_ClientLanguage[client], sizeof(gC_ClientLanguage[]));
 		SendConnectEventOnce(client);
@@ -110,17 +122,12 @@ public Action Timer_SendConnectFallback(Handle timer, any userid)
 
 void SendConnectEventOnce(int client)
 {
-	if (!gB_SessionActive[client] || gB_ConnectSent[client])
+	if (!gB_SessionActive[client] || gRegistration[client] != Registration_Unsent
+		|| !gC_ClientLanguage[client][0] || !HasAPIKey())
 	{
 		return;
 	}
 
-	gB_ConnectSent[client] = true;
-	SendConnectEvent(client);
-}
-
-void SendConnectEvent(int client)
-{
 	char mapName[PLATFORM_MAX_PATH * 2];
 	GOKZTopPlayers_EscapeJSONString(gC_MapName, mapName, sizeof(mapName));
 
@@ -140,7 +147,7 @@ void SendConnectEvent(int client)
 void SendHeartbeatEvent(int client)
 {
 	char heartbeatAt[GOKZ_TOP_TIMESTAMP_LENGTH];
-	GOKZTopPlayers_FormatLocalISOTime(heartbeatAt, sizeof(heartbeatAt));
+	GOKZTop_FormatLocalISOTime(heartbeatAt, sizeof(heartbeatAt), GetTime());
 
 	char payload[GOKZ_TOP_SESSION_BODY_LENGTH];
 	Format(payload, sizeof(payload),

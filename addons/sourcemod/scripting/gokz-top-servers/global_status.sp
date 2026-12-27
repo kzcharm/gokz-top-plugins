@@ -33,8 +33,11 @@ void UpdateGlobalStatusLibrary(const char[] name, bool added)
 	{
 		gB_GokzGlobalAvailable = added;
 	}
+	else return;
 	if (!gB_GlobalAPIAvailable || !gB_GokzGlobalAvailable)
 	{
+		gB_GlobalRefreshInFlight = false;
+		gI_GlobalLastRefresh = 0;
 		for (int mode = 0; mode < GOKZ_TOP_GLOBAL_MODE_COUNT; mode++)
 		{
 			gB_GlobalModeAvailable[mode] = false;
@@ -61,6 +64,7 @@ public Action Timer_RefreshGlobalStatus(Handle timer)
 
 void RefreshGlobalStatus()
 {
+	if (!gMapActive || gStatusSleeping || !gStatusEnabled.BoolValue) return;
 	if (gB_GlobalRefreshInFlight || !gB_GlobalAPIAvailable || !gB_GokzGlobalAvailable)
 	{
 		return;
@@ -79,19 +83,22 @@ void RefreshGlobalStatus()
 		return;
 	}
 
-	for (int mode = 0; mode < GOKZ_TOP_GLOBAL_MODE_COUNT; mode++)
-	{
-		gB_GlobalModeAvailable[mode] = false;
-	}
+	// Keep the last known modes while the periodic request is in flight.
 	gB_GlobalRefreshInFlight = true;
 	if (!GlobalAPI_GetModes(GlobalStatus_ModesCallback))
 	{
 		gB_GlobalRefreshInFlight = false;
+		gI_GlobalLastRefresh = GetTime();
 	}
 }
 
 public void GlobalStatus_ModesCallback(JSON_Object modesJson, GlobalAPIRequestData request)
 {
+	if (!gB_GlobalRefreshInFlight) return;
+	for (int mode = 0; mode < GOKZ_TOP_GLOBAL_MODE_COUNT; mode++)
+	{
+		gB_GlobalModeAvailable[mode] = false;
+	}
 	if (request.Failure || !modesJson || !modesJson.IsArray)
 	{
 		GlobalStatus_FinishRefresh();
@@ -121,7 +128,7 @@ void GlobalStatus_FinishRefresh()
 void BuildGlobalStatusJSON(char[] buffer, int maxLength)
 {
 	char checkedAt[GOKZ_TOP_TIMESTAMP_LENGTH];
-	FormatGlobalStatusTime(checkedAt, sizeof(checkedAt), gI_GlobalLastRefresh > 0 ? gI_GlobalLastRefresh : GetTime());
+	GOKZTop_FormatLocalISOTime(checkedAt, sizeof(checkedAt), gI_GlobalLastRefresh > 0 ? gI_GlobalLastRefresh : GetTime());
 	bool apiKeyValid = gB_GokzGlobalAvailable && GOKZ_GL_GetAPIKeyValid();
 	bool pluginsValid = gB_GokzGlobalAvailable && GOKZ_GL_GetPluginsValid();
 	bool settingsValid = gB_GokzGlobalAvailable && GOKZ_GL_GetSettingsEnforcerValid();
@@ -136,23 +143,4 @@ void BuildGlobalStatusJSON(char[] buffer, int maxLength)
 		gB_GlobalModeAvailable[Mode_SimpleKZ] ? "true" : "false",
 		gB_GlobalModeAvailable[Mode_Vanilla] ? "true" : "false",
 		checkedAt);
-}
-
-void FormatGlobalStatusTime(char[] buffer, int maxLength, int timestamp)
-{
-	char raw[GOKZ_TOP_TIMESTAMP_LENGTH];
-	FormatTime(raw, sizeof(raw), "%Y-%m-%dT%H:%M:%S%z", timestamp);
-	int length = strlen(raw);
-	if (length >= 24 && (raw[length - 5] == '+' || raw[length - 5] == '-'))
-	{
-		char sign = raw[length - 5];
-		char hourA = raw[length - 4];
-		char hourB = raw[length - 3];
-		char minuteA = raw[length - 2];
-		char minuteB = raw[length - 1];
-		raw[length - 5] = '\0';
-		Format(buffer, maxLength, "%s%c%c%c:%c%c", raw, sign, hourA, hourB, minuteA, minuteB);
-		return;
-	}
-	strcopy(buffer, maxLength, raw);
 }

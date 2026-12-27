@@ -8,9 +8,18 @@
 #define GOKZ_TOP_KICK_MESSAGE_LENGTH 512
 #define GOKZ_TOP_LANGUAGE_QUERY_FALLBACK 1.0
 
+enum SessionRegistration
+{
+	Registration_Unsent,
+	Registration_Queued,
+	Registration_Dispatched,
+	Registration_Confirmed,
+	Registration_Failed
+};
+
 bool gB_PlayersLateLoaded;
 bool gB_SessionActive[MAXPLAYERS + 1];
-bool gB_ConnectSent[MAXPLAYERS + 1];
+SessionRegistration gRegistration[MAXPLAYERS + 1];
 char gC_SessionID[MAXPLAYERS + 1][GOKZ_TOP_SESSION_ID_LENGTH];
 char gC_PlayerSteamID64[MAXPLAYERS + 1][GOKZ_TOP_STEAMID64_LENGTH];
 char gC_PlayerIP[MAXPLAYERS + 1][GOKZ_TOP_IP_LENGTH];
@@ -36,11 +45,11 @@ void GOKZTopPlayers_OnPluginStart()
 
 void GOKZTopPlayers_OnAllPluginsLoaded()
 {
-	if (!gB_PlayersLateLoaded)
-	{
-		return;
-	}
+	if (gB_PlayersLateLoaded) StartConnectedSessions();
+}
 
+public void StartConnectedSessions()
+{
 	for (int client = 1; client <= MaxClients; client++)
 	{
 		if (IsClientReadyForSession(client))
@@ -111,14 +120,4 @@ void GOKZTopPlayers_OnClientDisconnect(int client)
 	}
 
 	EndSession(client);
-}
-
-void GOKZTopPlayers_OnSessionEventPosted(const char[] event, const char[] responseBody)
-{
-	if (!StrEqual(event, "connect"))
-	{
-		return;
-	}
-
-	HandleConnectResponse(responseBody);
 }

@@ -29,6 +29,49 @@ forward void GOKZTop_OnDiagnostics(int client, const char[] section);
 /** Shared configuration for durable HTTP clients. Never persist the returned key. */
 native void GOKZTop_GetHTTPConfig(char[] baseURL, int urlLength, char[] apiKey, int keyLength);
 
+/** Join a route without changing the configured URL used to identify queued jobs. */
+stock bool GOKZTop_BuildAPIURL(const char[] baseURL, const char[] path, char[] url, int maxLength)
+{
+	if (maxLength <= 0) return false;
+	url[0] = '\0';
+	if (path[0] != '/' || strlen(baseURL) >= maxLength) return false;
+	strcopy(url, maxLength, baseURL);
+	TrimString(url);
+	int length = strlen(url);
+	while (length && url[length - 1] == '/') url[--length] = '\0';
+
+	// A versioned route selects its own version, including v0 filters on a v1 base.
+	if (length >= 3 && (StrEqual(url[length - 3], "/v1", false) || StrEqual(url[length - 3], "/v0", false))
+		&& (StrContains(path, "/v1/", false) == 0 || StrContains(path, "/v0/", false) == 0))
+	{
+		length -= 3;
+		url[length] = '\0';
+	}
+	if (!length || length + strlen(path) >= maxLength)
+	{
+		url[0] = '\0';
+		return false;
+	}
+	StrCat(url, maxLength, path);
+	return true;
+}
+
+/** Format the server's local time with a colon in the numeric UTC offset. */
+stock void GOKZTop_FormatLocalISOTime(char[] buffer, int maxLength, int timestamp)
+{
+	char raw[32];
+	FormatTime(raw, sizeof(raw), "%Y-%m-%dT%H:%M:%S%z", timestamp);
+	int length = strlen(raw);
+	if (length == 24 && (raw[19] == '+' || raw[19] == '-'))
+	{
+		raw[25] = '\0';
+		raw[24] = raw[23];
+		raw[23] = raw[22];
+		raw[22] = ':';
+	}
+	strcopy(buffer, maxLength, raw);
+}
+
 /**
  * Posts a raw JSON payload to a gokz-top API path.
  *

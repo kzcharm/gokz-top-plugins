@@ -19,6 +19,7 @@ bool sSleeping, sPumpScheduled;
 GlobalForward sDiagnostics;
 bool sStatusBusy;
 int sLeaderboardEpoch;
+int sEndpointEpoch;
 void InvalidateStats(const char[] steam, bool records)
 {
 	InvalidateEntries(sResponses, steam, records);
@@ -80,12 +81,26 @@ void ResetStatistics()
 	}
 }
 
+void InvalidateEndpointRequests()
+{
+	sEndpointEpoch++;
+	sStatusBusy = false;
+	sStatusFailures = sStatusDue = 0;
+	// Discard the previous endpoint's registrations without sending disconnects
+	// to the new endpoint. Rebuild live sessions after settings have settled.
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (gB_SessionActive[client]) ClearSession(client);
+	}
+}
+
 public void OnEndpointChanged(ConVar cvar, const char[] oldValue, const char[] newValue)
 {
+	InvalidateEndpointRequests();
+	RequestFrame(StartConnectedSessions);
 	ResetStatistics();
 	gI_TierMapSerial++;
 	gI_CurrentMapTier = gI_NextTierRequest = 0;
-	sStatusFailures = sStatusDue = 0;
 	GlobalForward changed = new GlobalForward("GOKZTop_OnEndpointChanged", ET_Ignore);
 	Call_StartForward(changed);
 	Call_Finish();
@@ -107,6 +122,7 @@ public Action Command_TopStatus(int client, int args)
 	{
 		LoadAPIKeyConfig();
 		ApplyTopSettings();
+		RetryPendingSessions();
 	}
 	else if (section[0] && !StrEqual(section, "perf") && !StrEqual(section, "http")
 		&& !StrEqual(section, "queue") && !StrEqual(section, "doctor") && !StrEqual(section, "retry") && !StrEqual(section, "rooms"))

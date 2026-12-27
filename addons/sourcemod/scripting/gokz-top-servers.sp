@@ -63,6 +63,8 @@ float gF_ClientLastTimerTime[MAXPLAYERS + 1];
 ConVar gCV_PushInterval;
 ConVar gCV_Hostname;
 ConVar gCV_HostPort;
+ConVar gStatusEnabled;
+bool gStatusSleeping;
 Handle gH_HeartbeatTimer;
 Handle gH_QueuedHeartbeatTimer;
 bool gMapActive;

@@ -21,23 +21,6 @@ void GOKZTopPlayers_GetClientIPv4(int client, char[] buffer, int maxLength)
 	}
 }
 
-void GOKZTopPlayers_GetClientLanguageCode(int client, char[] buffer, int maxLength)
-{
-	int language = GetClientLanguage(client);
-	if (language < 0)
-	{
-		GOKZTopPlayers_GetServerLanguageCode(buffer, maxLength);
-		return;
-	}
-
-	GetLanguageInfo(language, buffer, maxLength);
-	GOKZTopPlayers_NormalizeClientLanguage(buffer, buffer, maxLength);
-	if (buffer[0] == '\0')
-	{
-		GOKZTopPlayers_GetServerLanguageCode(buffer, maxLength);
-	}
-}
-
 void GOKZTopPlayers_GetServerLanguageCode(char[] buffer, int maxLength)
 {
 	int language = GetServerLanguage();
@@ -85,29 +68,6 @@ void GOKZTopPlayers_NormalizeClientLanguage(const char[] input, char[] buffer, i
 	}
 
 	strcopy(buffer, maxLength, input);
-}
-
-void GOKZTopPlayers_FormatLocalISOTime(char[] buffer, int maxLength)
-{
-	char raw[GOKZ_TOP_TIMESTAMP_LENGTH];
-	FormatTime(raw, sizeof(raw), "%Y-%m-%dT%H:%M:%S%z", GetTime());
-
-	int length = strlen(raw);
-	if (length >= 24 && (raw[length - 5] == '+' || raw[length - 5] == '-'))
-	{
-		char sign = raw[length - 5];
-		char hourA = raw[length - 4];
-		char hourB = raw[length - 3];
-		char minuteA = raw[length - 2];
-		char minuteB = raw[length - 1];
-		raw[length - 5] = '\0';
-		Format(buffer, maxLength, "%s%c%c%c:%c%c",
-			raw,
-			sign, hourA, hourB, minuteA, minuteB);
-		return;
-	}
-
-	strcopy(buffer, maxLength, raw);
 }
 
 void GOKZTopPlayers_EscapeJSONString(const char[] input, char[] output, int maxLength)

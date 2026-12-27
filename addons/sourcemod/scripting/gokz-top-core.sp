@@ -376,6 +376,7 @@ bool HasAPIKey()
 public Action Command_ReloadAPIKey(int args)
 {
 	LoadAPIKeyConfig();
+	RetryPendingSessions();
 	return Plugin_Handled;
 }
 
@@ -793,6 +794,7 @@ void GetLeaderboardScopeForMode(int mode, char[] scope, int maxLength)
 DataPack CreateRequestPack(const char[] path, const char[] body, int retriesRemaining)
 {
 	DataPack pack = new DataPack();
+	pack.WriteCell(sEndpointEpoch);
 	pack.WriteString(path);
 	pack.WriteString(body);
 	pack.WriteCell(retriesRemaining);
@@ -802,13 +804,39 @@ DataPack CreateRequestPack(const char[] path, const char[] body, int retriesRema
 bool SendRequestFromPack(DataPack pack)
 {
 	int retriesRemaining;
-	ReadRequestPack(pack,
-		gC_RequestPathBuffer,
-		sizeof(gC_RequestPathBuffer),
-		gC_RequestBodyBuffer,
-		sizeof(gC_RequestBodyBuffer),
-		retriesRemaining);
+	if (!ReadRequestPack(pack, retriesRemaining))
+	{
+		delete pack;
+		return false;
+	}
 
+	// A connect may first reach SteamWorks on a retry. Only its eventual
+	// successful response permits heartbeats for this session.
+	int client;
+	if (StrEqual(gC_RequestPathBuffer, "/v1/player-sessions/connect"))
+	{
+		client = GetConnectClient(gC_RequestBodyBuffer);
+		if (!client || !HasAPIKey())
+		{
+			if (client) gRegistration[client] = Registration_Unsent;
+			delete pack;
+			return false;
+		}
+	}
+
+	bool queued;
+	bool sent = DispatchPreparedRequest(pack, retriesRemaining, queued);
+	if (client)
+	{
+		if (sent) gRegistration[client] = Registration_Dispatched;
+		else if (!queued) gRegistration[client] = Registration_Failed;
+		else if (gRegistration[client] != Registration_Dispatched) gRegistration[client] = Registration_Queued;
+	}
+	return sent || queued;
+}
+
+bool DispatchPreparedRequest(DataPack pack, int retriesRemaining, bool &queued)
+{
 	if (!BuildAPIURL(gC_RequestPathBuffer, gC_RequestURLBuffer, sizeof(gC_RequestURLBuffer)))
 	{
 		delete pack;
@@ -820,8 +848,8 @@ bool SendRequestFromPack(DataPack pack)
 	if (request == null)
 	{
 		LogError("[gokz-top-core] Failed to create HTTP request for %s", gC_RequestPathBuffer);
-		RetryOrDelete(gC_RequestPathBuffer, gC_RequestBodyBuffer, retriesRemaining, "create-request");
 		delete pack;
+		queued = RetryOrDelete(gC_RequestPathBuffer, gC_RequestBodyBuffer, retriesRemaining, "create-request");
 		return false;
 	}
 
@@ -848,9 +876,9 @@ bool SendRequestFromPack(DataPack pack)
 	if (!SteamWorks_SendHTTPRequest(request))
 	{
 		LogError("[gokz-top-core] Failed to send HTTP request for %s", gC_RequestPathBuffer);
-		RetryOrDelete(gC_RequestPathBuffer, gC_RequestBodyBuffer, retriesRemaining, "send-request");
 		delete pack;
 		delete request;
+		queued = RetryOrDelete(gC_RequestPathBuffer, gC_RequestBodyBuffer, retriesRemaining, "send-request");
 		return false;
 	}
 
@@ -870,12 +898,12 @@ EHTTPMethod GetHTTPMethodForPath(const char[] path)
 public void OnHTTPComplete(Handle request, bool failure, bool requestSuccessful, EHTTPStatusCode statusCode, DataPack pack)
 {
 	int retriesRemaining;
-	ReadRequestPack(pack,
-		gC_RequestPathBuffer,
-		sizeof(gC_RequestPathBuffer),
-		gC_RequestBodyBuffer,
-		sizeof(gC_RequestBodyBuffer),
-		retriesRemaining);
+	if (!ReadRequestPack(pack, retriesRemaining))
+	{
+		delete pack;
+		delete request;
+		return;
+	}
 
 	if (StrEqual(gC_RequestPathBuffer, "/v1/servers/status"))
 	{
@@ -898,9 +926,25 @@ public void OnHTTPComplete(Handle request, bool failure, bool requestSuccessful,
 		delete pack;
 		return;
 	}
+	int client;
+	if (StrEqual(gC_RequestPathBuffer, "/v1/player-sessions/connect"))
+	{
+		client = GetConnectClient(gC_RequestBodyBuffer);
+		if (!client)
+		{
+			delete pack;
+			delete request;
+			return;
+		}
+	}
 	if (IsHTTPResponseOK(failure, requestSuccessful, statusCode))
 	{
-		Call_OnSessionEventPostedIfNeeded(request, gC_RequestPathBuffer);
+		if (client)
+		{
+			gRegistration[client] = Registration_Confirmed;
+			char body[GOKZ_TOP_MAX_BODY_LENGTH];
+			if (ReadHTTPResponseBody(request, body, sizeof(body))) HandleConnectResponse(body);
+		}
 
 		if (gCV_Debug.BoolValue)
 		{
@@ -916,46 +960,25 @@ public void OnHTTPComplete(Handle request, bool failure, bool requestSuccessful,
 	}
 
 	LogHTTPFailure(request, gC_RequestPathBuffer, failure, requestSuccessful, statusCode, retriesRemaining);
+	bool queued;
 	if (ShouldRetryHTTPFailure(failure, requestSuccessful, statusCode))
 	{
-		RetryOrDelete(gC_RequestPathBuffer, gC_RequestBodyBuffer, retriesRemaining, "http-complete");
+		queued = RetryOrDelete(gC_RequestPathBuffer, gC_RequestBodyBuffer, retriesRemaining, "http-complete");
 	}
 	else
 	{
 		LogError("[gokz-top-core] Dropping non-retryable request path=%s status=%d", gC_RequestPathBuffer, statusCode);
 	}
+	if (client && !queued) gRegistration[client] = Registration_Failed;
 
 	delete pack;
 	delete request;
 }
 
-void Call_OnSessionEventPostedIfNeeded(Handle request, const char[] path)
+int GetConnectClient(const char[] requestBody)
 {
-	char event[16];
-	if (!GetSessionEventFromPath(path, event, sizeof(event)))
-	{
-		return;
-	}
-
-	char body[GOKZ_TOP_MAX_BODY_LENGTH];
-	if (!ReadHTTPResponseBody(request, body, sizeof(body)))
-	{
-		body[0] = '\0';
-	}
-
-	GOKZTopPlayers_OnSessionEventPosted(event, body);
-}
-
-bool GetSessionEventFromPath(const char[] path, char[] event, int maxLength)
-{
-	char prefix[] = "/v1/player-sessions/";
-	if (StrContains(path, prefix, false) != 0)
-	{
-		return false;
-	}
-
-	strcopy(event, maxLength, path[strlen(prefix)]);
-	return IsValidSessionEvent(event);
+	char id[GOKZ_TOP_SESSION_ID_LENGTH];
+	return ExtractJsonString(requestBody, "session_id", id, sizeof(id)) ? FindClientBySessionID(id) : 0;
 }
 
 public Action Timer_RetryRequest(Handle timer, DataPack pack)
@@ -964,30 +987,38 @@ public Action Timer_RetryRequest(Handle timer, DataPack pack)
 	return Plugin_Stop;
 }
 
-void ReadRequestPack(DataPack pack, char[] path, int pathMaxLength, char[] body, int bodyMaxLength, int &retriesRemaining)
+bool ReadRequestPack(DataPack pack, int &retriesRemaining)
 {
 	pack.Reset();
-	pack.ReadString(path, pathMaxLength);
-	pack.ReadString(body, bodyMaxLength);
+	// Requests can outlive a map, but must never cross API environments.
+	if (pack.ReadCell() != sEndpointEpoch) return false;
+	pack.ReadString(gC_RequestPathBuffer, sizeof(gC_RequestPathBuffer));
+	pack.ReadString(gC_RequestBodyBuffer, sizeof(gC_RequestBodyBuffer));
 	retriesRemaining = pack.ReadCell();
+	return true;
 }
 
-void RetryOrDelete(const char[] path, const char[] body, int retriesRemaining, const char[] reason)
+bool RetryOrDelete(const char[] path, const char[] body, int retriesRemaining, const char[] reason)
 {
 	if (retriesRemaining <= 0)
 	{
 		LogError("[gokz-top-core] Dropping request path=%s reason=%s", path, reason);
-		return;
+		return false;
 	}
 
 	DataPack retryPack = CreateRequestPack(path, body, retriesRemaining - 1);
-	CreateTimer(gCV_RetryDelay.FloatValue, Timer_RetryRequest, retryPack);
+	if (CreateTimer(gCV_RetryDelay.FloatValue, Timer_RetryRequest, retryPack) == null)
+	{
+		delete retryPack;
+		return false;
+	}
 
 	if (gCV_Debug.BoolValue)
 	{
 		LogMessage("[gokz-top-core] Queued retry path=%s retries_remaining=%d reason=%s",
 			path, retriesRemaining - 1, reason);
 	}
+	return true;
 }
 
 bool IsHTTPResponseOK(bool failure, bool requestSuccessful, EHTTPStatusCode statusCode)
@@ -1054,44 +1085,11 @@ void ApplyAuthHeaders(Handle request)
 
 bool BuildAPIURL(const char[] path, char[] url, int maxLength)
 {
-	char baseURL[256];
+	char baseURL[512];
 	gCV_APIBaseURL.GetString(baseURL, sizeof(baseURL));
-
-	if (baseURL[0] == '\0')
-	{
-		LogError("[gokz-top-core] gokz_top_api_base_url is empty");
-		return false;
-	}
-
-	int length = strlen(baseURL);
-	if (length > 0 && baseURL[length - 1] == '/')
-	{
-		baseURL[length - 1] = '\0';
-		length--;
-	}
-
-	char suffix[GOKZ_TOP_MAX_PATH_LENGTH];
-	strcopy(suffix, sizeof(suffix), path);
-	if (StrContains(path, "/v1/", false) == 0
-		&& (EndsWith(baseURL, "/v1") || EndsWith(baseURL, "/api/v1")))
-	{
-		strcopy(suffix, sizeof(suffix), path[3]);
-	}
-
-	Format(url, maxLength, "%s%s", baseURL, suffix);
-	return true;
-}
-
-bool EndsWith(const char[] value, const char[] suffix)
-{
-	int valueLength = strlen(value);
-	int suffixLength = strlen(suffix);
-	if (suffixLength > valueLength)
-	{
-		return false;
-	}
-
-	return StrEqual(value[valueLength - suffixLength], suffix, false);
+	if (GOKZTop_BuildAPIURL(baseURL, path, url, maxLength)) return true;
+	LogError("[gokz-top-core] Cannot build API URL for %s", path);
+	return false;
 }
 
 bool ReadHTTPResponseBody(Handle request, char[] out, int maxLength)

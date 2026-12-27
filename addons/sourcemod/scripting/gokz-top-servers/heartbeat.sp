@@ -1,6 +1,3 @@
-ConVar gStatusEnabled;
-bool gStatusSleeping;
-
 public void OnServerEnterHibernation()
 {
 	gStatusSleeping = true;
@@ -31,6 +28,7 @@ void QueueImmediateHeartbeat(float delay = 0.1)
 
 public Action Timer_SendHeartbeat(Handle timer)
 {
+	RefreshGlobalStatus();
 	SendServerHeartbeat();
 	return Plugin_Continue;
 }
@@ -72,7 +70,7 @@ void SendServerHeartbeat()
 	char globalStatus[GOKZ_TOP_GLOBAL_STATUS_LENGTH];
 	char serverPerformance[96];
 
-	FormatLocalISOTime(observedAt, sizeof(observedAt));
+	GOKZTop_FormatLocalISOTime(observedAt, sizeof(observedAt), GetTime());
 	gCV_Hostname.GetString(hostname, sizeof(hostname));
 	if (!BuildServerHeartbeatPayload(
 		serverSteamID,
@@ -442,27 +440,4 @@ bool IsValidUTF8Sequence(const char[] input, int index, int sequenceLength)
 	}
 
 	return true;
-}
-
-void FormatLocalISOTime(char[] buffer, int maxLength)
-{
-	char raw[GOKZ_TOP_TIMESTAMP_LENGTH];
-	FormatTime(raw, sizeof(raw), "%Y-%m-%dT%H:%M:%S%z", GetTime());
-
-	int length = strlen(raw);
-	if (length >= 24 && (raw[length - 5] == '+' || raw[length - 5] == '-'))
-	{
-		char sign = raw[length - 5];
-		char hourA = raw[length - 4];
-		char hourB = raw[length - 3];
-		char minuteA = raw[length - 2];
-		char minuteB = raw[length - 1];
-		raw[length - 5] = '\0';
-		Format(buffer, maxLength, "%s%c%c%c:%c%c",
-			raw,
-			sign, hourA, hourB, minuteA, minuteB);
-		return;
-	}
-
-	strcopy(buffer, maxLength, raw);
 }

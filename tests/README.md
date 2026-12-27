@@ -1,5 +1,24 @@
 # SourceMod regression probes
 
+CI compiles each `.sp` file in this directory and the second `staging_queue.sp`
+variant with `TEST_JUMP=1`. It runs the Python upgrade and jump queue tests.
+The SourcePawn probes are separate from release packages and need their own
+runtime checks. Use only a dedicated test instance for in-game checks.
+
+## Shared helpers, profiles and reviews
+
+Compile these probes with the project includes, scripting directory and
+SourceMod headers. Unload each after it prints its pass line.
+
+- `api_helpers.sp` checks both API versions, route lengths, trailing slashes
+  and positive and negative UTC offsets. Expect `[api-helpers-test] PASS assertions=15`.
+- `profile_requests.sp` simulates refused and failed refreshes, deduplication,
+  changing targets and reusing a client slot. Expect `[profile-requests-test] PASS`.
+- `reviews.sp` needs the reviews translations and SteamWorks. It replaces
+  network sends and uses synthetic players. It checks rapid ratings, edits
+  during submission, failure recovery and stale responses after a map or API
+  change. Expect `[reviews-test] PASS assertions=12`.
+
 ## Server heartbeat authentication and map changes
 
 Compile `heartbeat_auth.sp` with the same include paths as `gokz-top-servers.sp`.
@@ -7,7 +26,8 @@ Load it on an empty, Steam-connected csgotest instance with status reporting
 enabled. Compare the printed engine SteamID64 with the persistent game server
 account in `status`. Expect `[heartbeat-auth-test] PASS`, then unload and remove
 the probe. It captures outgoing JSON and warnings while simulating missing
-authentication, reconnects, map transitions and the 16,383-byte payload limit.
+authentication, reconnects, map transitions, delayed GlobalAPI initialization,
+refresh throttling and the 16,383-byte payload limit.
 
 For dual-AppID testing, confirm the validator is ready and the engine has
 assigned its persistent ID. Check the staging server feed across a map change
@@ -35,11 +55,13 @@ wake it, and leaving must stop capture and return it to waiting.
 Compile `ban_enforcement.sp` with the same include paths as `gokz-top-core.sp`
 and load it on csgotest. It includes the production core and captures kicks for
 synthetic clients without creating sessions, HTTP requests, timers, or players.
-Expect `[ban-enforcement-test] PASS assertions=22`, then unload and remove the probe.
+Expect `[ban-enforcement-test] PASS assertions=36`, then unload and remove the probe.
 
 Checks cover exact-fit session UUIDs, short/empty/escaped strings, oversized and
 malformed values, active-ban kicks, the API kick message, session cleanup, stale
-responses, unbanned players, explicit no-kick responses, and disconnected clients.
+responses, unbanned players, explicit no-kick responses, disconnected clients,
+registration after key reload, delayed registration confirmation, heartbeat
+ordering, and stale retries and responses after an API change.
 
 ## Settings migration
 
@@ -69,13 +91,14 @@ identity. Unload and remove the probe afterward; unloading removes its bot.
 Compile `record_filters.sp` with the records plugin's include paths and load it
 on a dedicated csgotest server. It uses its own file queue and
 stubs HTTP creation, so no finishes or metadata requests leave the probe. Expect
-`[record-filters-test] PASS assertions=64`, then unload and remove the probe.
+`[record-filters-test] PASS assertions=82`, then unload and remove the probe.
 
 The checks cover exact map/course/128-tick filters, wildcard rejection, all four
 modes, NKZ/KZT sharing, NUB/PRO eligibility, persisted caches, malformed responses,
 API environment isolation, unknown-filter waits, skipping new unsupported jobs,
 pruning old rejected jobs before upload, private-spool cleanup, acknowledged-job
-preservation, and revoking stale positive filters after backend rejection.
+preservation, stale positive and negative filters, versioned base URLs,
+authentication recovery before and after key loading, and delayed replay saves.
 
 The records plugin stores filter snapshots under its port-specific queue directory.
 The probe uses a separate directory.
@@ -96,13 +119,14 @@ Compile `pb_announcements.sp` with the same project and SourceMod include paths 
 gokz.top dependencies installed. It exercises production PB handlers with
 synthetic API responses and captures chat output without creating players, runs,
 timers, or HTTP writes. Successful execution logs
-`[pb-announcements-test] PASS assertions=62`. Unload and remove the probe afterward.
+`[pb-announcements-test] PASS assertions=65`. Unload and remove the probe afterward.
 
 The checks cover slower finishes, PB improvements and point gains, matching PB
 dates, stale ingestion responses, delayed acknowledgements, ties, first records,
 one-millisecond improvements, out-of-order responses, authoritative fallbacks,
 all four modes and both record types, NKZ/KZT scope sharing, superseded finishes,
-disconnect/map cancellation, and API environment changes.
+disconnect/map cancellation, API environment changes and display precision
+at hundredth, minute and hour boundaries.
 
 ## Jump replay uploader
 
@@ -118,7 +142,8 @@ remove its binary. Regenerate the fixtures before repeating the test.
 The probe uses a private `gokz-top-replays-tests` directory. It submits
 duplicate UUID events, simulates a late stock PB save and overwrite, checks
 snapshot cleanup and exercises report persistence, claim expiry, stale
-completion and retry states. It prepares real SteamWorks requests with
+completion and retry states, including retention of the private copy after an
+HTTP 408 timeout. It prepares real SteamWorks requests with
 dummy credentials and simulates HTTP responses by default. To exercise the
 network on hosts that allow SteamWorks loopback requests, append `--http`
 to the fixture command and compile with `JUMP_TEST_HTTP=1`. The receiver on
@@ -137,13 +162,14 @@ test server only; it makes no HTTP requests and never submits a run.
 Compile `relay_records.sp` with the records plugin's include paths and load it on
 `csgotest`. It uses a private file queue, stubs HTTP and relay
 acknowledgements, and creates no game runs or public records. Expect
-`[relay-records-test] PASS assertions=51`; unload/remove the probe afterward.
+`[relay-records-test] PASS assertions=62`; unload/remove the probe afterward.
 
 It checks the relay v1/v2 completion contracts, UUIDv7/NUB/PRO classification, exact
 millisecond serialization, zero-TP queueing through PRO-only filters, cumulative anticheat evidence, malformed and legacy
 evidence rejection, optional dependency absence, UUID replay correlation and
-direct original-file paths without copies, missing-source and legacy-spool recovery,
-temporary-original retention, durable completion/rejection receipts, reload-safe
+direct UUID paths without copies, missing-source and legacy-spool recovery,
+private copies of temporary and reusable stock replays, Workshop paths,
+millisecond matching, durable completion/rejection receipts, reload-safe
 redelivery, conflicting identities, and database/queue failures without premature
 acknowledgements. The filter and precision probes additionally cover preserving
 retry/replay acknowledgements and excluding relay jobs from GlobalAPI matching.
@@ -160,7 +186,7 @@ with no GlobalAPI record-create request.
 `relay_lifecycle.sp` exercises production validation and relay callbacks with
 synthetic clients, cvar replies and private test cvars. It makes no HTTP requests
 or player changes. Compile/load on `csgotest`; expect
-`[relay-lifecycle-test] PASS assertions=50`, then unload/remove the probe.
+`[relay-lifecycle-test] PASS assertions=55`, then unload/remove the probe.
 
 Checks include unresolved/in-flight/failed setting queries, known invalid values,
 stale-connection replies, both stop listener orders, real core validity and genuine invalidation,
@@ -176,7 +202,8 @@ API-environment isolation, and missing source/destination server identities.
 The v2 lifecycle probe also checks internal real-start suppression, archived
 failures, both normal post-end listener orders without duplicate jobs, missing or
 mismatched evidence, old/missing runtime API refusal for live eligibility, legacy
-snapshot migration, and unchanged ordinary fresh-run submission. Completion tests
+snapshot migration, authentication at run start and ordinary finishes during a
+Steam outage. Completion tests
 cover retained pending v1 processing as well as strict v2 evidence matching.
 
 Record probes rename included production forwards so live relay/core/replay and

@@ -59,6 +59,28 @@ the API key and `cfg/sourcemod/gokz-top/settings.cfg`.
 Statistics are cached for the map session. Changes on other servers may
 appear on the next map. Hibernation pauses reporting and upload dispatch.
 
+The API base URL may include a path prefix and a trailing `/v1`. Each route
+selects its own version, including `/v0` map filters. Keep the configured URL
+stable while draining queues. Changing it starts new player sessions, clears
+map review state and cancels retries for the previous API. Reloading a missing
+API key registers connected players whose registration could not start.
+Player heartbeats begin after the API confirms registration.
+
+### Run uploads
+
+Ordinary runs must start with an authenticated server ID. If Steam disconnects
+before the finish, the uploader saves the run under the original ID and waits
+for matching authentication. After a restart, jobs paused for authentication
+retry once with the first matching credentials. Cached map exclusions expire
+after a minute. A saved exclusion needs fresh confirmation after a restart
+before the uploader can discard a finish.
+
+Keep the recorder's UUID files in place. The uploader uses them directly and
+saves private copies of stock replays whose filenames can be reused or deleted.
+The copies live beside their jobs in the port-specific queue and are removed
+when the jobs retire. If a replay is missing, checks back off from 30 seconds
+to 15 minutes. A matching save notification wakes the job immediately.
+
 ## Jump replay uploads
 
 PB reports are independent of replay eligibility. A replay must exceed 280.0000
@@ -142,6 +164,14 @@ Version 0.8.0 waits for an authenticated browser join before capturing native
 players or forwarding chat. Empty rooms keep one lightweight waiting request,
 renewed about every 20 seconds, so discovery stays available. The last browser
 departure stops movement work and returns the plugin to waiting.
+
+## Release checks
+
+CI checks the pinned SourceMod compiler and REST in Pawn headers against their
+SHA-256 digests before extraction. It compiles the six release plugins, the
+optional bridge and all [SourcePawn test probes](tests/README.md). Only the six
+release plugins go into the packages. Tag creation and publication run after
+the build, package checks and offline tests succeed.
 
 ## Apply For An API Key
 

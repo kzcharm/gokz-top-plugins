@@ -120,7 +120,8 @@ public void OnPluginStart()
 	char id3[] = "01900000-0000-7000-8000-000000000003";
 	char id4[] = "01900000-0000-7000-8000-000000000004";
 	char unsupported[] = "{\"map_name\":\"vnl_test\",\"mode\":\"NKZ\",\"stage\":0,\"teleports\":0}";
-	char supported[] = "{\"map_name\":\"vnl_test\",\"mode\":\"NKZ\",\"stage\":2,\"teleports\":1}";
+	char supported[] = "{\"map_name\":\"vnl_test\",\"mode\":\"NKZ\",\"stage\":2,\"teleports\":1,\
+		\"course_split_id\":\"01900000-0000-7000-8000-000000000099\",\"split_times\":{\"schema_version\":1,\"arrival_ms\":{\"cp1\":11392}}}";
 	Check(Queue_Insert(id1, gTestEnvironment, gTestServer, unsupported, ""), "unsupported finish handled without persistence error");
 	Check(Jobs() == 0, "unsupported finish is never queued");
 	Check(Queue_Insert(id2, gTestEnvironment, gTestServer, supported, ""), "supported finish queued");

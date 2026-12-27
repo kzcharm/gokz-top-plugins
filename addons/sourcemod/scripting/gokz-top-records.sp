@@ -9,6 +9,7 @@
 #include <gokz/replays>
 #include <gokz/anticheat>
 #include <gokz/relay>
+#include <gokz/top-splits>
 #include <GlobalAPI>
 #define REQUIRE_PLUGIN
 #include <gokz/top>

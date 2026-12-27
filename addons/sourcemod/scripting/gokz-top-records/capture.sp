@@ -70,12 +70,26 @@ JSON_Object Capture_Check(int client, int course, bool newRun = false)
 	return body;
 }
 
+// Keep the v2 queue layout and the original record serialization. Only
+// replace the closing brace once both it and the terminator will fit.
+bool Capture_AppendSplits(char[] payload, int capacity, const char[] fields)
+{
+	int base = strlen(payload);
+	int extra = strlen(fields);
+	if (base < 3 || payload[0] != '{' || payload[base - 1] != '}' || base + extra >= capacity
+		|| extra < 4 || fields[0] != ',' || fields[1] != '"' || fields[extra - 1] != '}') return false;
+	strcopy(payload[base - 1], capacity - base + 1, fields);
+	payload[base + extra - 1] = '}';
+	payload[base + extra] = '\0';
+	return true;
+}
+
 public void GOKZ_OnTimerEnd_Post(int client, int course, float time, int teleportsUsed)
 {
 	if (!gRun[client] || Relay_SuppressOrdinaryCapture(client)) return;
 	JSON_Object body = Capture_Check(client, course);
 	if (body == null) return;
-	char timestamp[40], timeString[32], payload[4096], steam2[32];
+	char timestamp[40], timeString[32], payload[sizeof(RecordJob::payload)], steam2[32];
 	GetClientAuthId(client, AuthId_Steam2, steam2, sizeof(steam2));
 	FormatTime(timestamp, sizeof(timestamp), "%Y-%m-%dT%H:%M:%S%z", GetTime());
 	Capture_FormatGlobalTime(time, timeString, sizeof(timeString));
@@ -86,6 +100,16 @@ public void GOKZ_OnTimerEnd_Post(int client, int course, float time, int telepor
 	json_encode(body, payload, sizeof(payload));
 	body.Cleanup();
 	delete body;
+	// Snapshot once while the finish is current. The worker must be able to
+	// retry these same bytes after a restart or without the splits plugin.
+	if (GetFeatureStatus(FeatureType_Native, "GOKZTop_GetRunSplits") == FeatureStatus_Available)
+	{
+		char fields[GOKZTOP_SPLIT_FIELDS_SIZE];
+		if (GOKZTop_GetRunSplits(client, course, GOKZ_GetCoreOption(client, Option_Mode),
+			GOKZ_GetCoreOption(client, Option_Style), time, fields, sizeof(fields))
+			&& !Capture_AppendSplits(payload, sizeof(payload), fields))
+			LogError("Invalid or oversized split fields for record %s, submitting without splits", gGUID[client]);
+	}
 	if (!Queue_Insert(gGUID[client], gEnvironment[client], gServer[client], payload, steam2))
 	{
 		LogError("CRITICAL: cannot persist completed run %s", gGUID[client]);

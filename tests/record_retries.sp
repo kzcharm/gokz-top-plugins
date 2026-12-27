@@ -34,6 +34,7 @@
 
 int sAssertions;
 char sID[] = "01900000-0000-7000-8000-000000000098";
+char sPayload[sizeof(RecordJob::payload)];
 bool TestBodySize(Handle request, int &size) { size = 0; return request == null; }
 bool TestHeader(Handle request, const char[] header, char[] value, int capacity)
 {
@@ -41,6 +42,23 @@ bool TestHeader(Handle request, const char[] header, char[] value, int capacity)
  strcopy(value, capacity, "120"); return true;
 }
 void Check(bool condition, const char[] label) { if (!condition) SetFailState("record-retries-test: %s", label); sAssertions++; }
+void CheckSplitPayload()
+{
+ char base[] = "{\"mode\":\"SKZ\",\"teleports\":1,\"time\":\"35.288\"}";
+ char fields[] = ",\"course_split_id\":\"01900000-0000-7000-8000-000000000099\",\"split_times\":{\"schema_version\":1,\"arrival_ms\":{\"cp1\":11392,\"cp2\":null,\"cp3\":28622}}";
+ strcopy(sPayload, sizeof(sPayload), base);
+ int size = strlen(base) + strlen(fields) + 1;
+ Check(!Capture_AppendSplits(sPayload, size - 1, fields), "reject one-byte overflow");
+ Check(!Capture_AppendSplits(sPayload, sizeof(sPayload), ",\"split_times\":{"), "reject incomplete fields");
+ Check(StrEqual(sPayload, base), "omitted fields keep base bytes");
+ Check(Capture_AppendSplits(sPayload, size, fields), "exact fit including terminator");
+ JSON_Object body = json_decode(sPayload);
+ Check(body != null && body.GetInt("teleports") == 1, "unchanged base metadata");
+ JSON_Object splits = body.GetObject("split_times");
+ JSON_Object arrivals = splits.GetObject("arrival_ms");
+ Check(arrivals.GetInt("cp1") == 11392 && arrivals.GetKeyType("cp2") == Type_Null && arrivals.GetInt("cp3") == 28622, "sparse split arrivals");
+ body.Cleanup(); delete body;
+}
 void Response(const char[] state, int status, const char[] expected)
 {
  RecordJob job;
@@ -52,6 +70,7 @@ void Response(const char[] state, int status, const char[] expected)
  Handle request = new DataPack(); int before = GetTime();
  OnRecordHTTPComplete(request, status == 0, status != 0, view_as<EHTTPStatusCode>(status), context);
  Check(JobRead(sID, job), "job retained");
+ Check(job.version == 2 && StrEqual(job.payload, sPayload), "split payload preserved byte for byte");
  Check(StrEqual(job.state, expected), "correct retry state");
  bool retry = StrEqual(state, expected);
  Check(job.attempts == (retry ? 1 : 0), "attempt accounting");
@@ -70,6 +89,8 @@ public void OnPluginStart()
  strcopy(job.environment, sizeof(job.environment), "http://127.0.0.1");
  strcopy(job.canonical, sizeof(job.canonical), sID);
  strcopy(job.replay, sizeof(job.replay), "private.replay");
+ CheckSplitPayload();
+ strcopy(job.payload, sizeof(job.payload), sPayload);
  Check(SaveJob(job), "save initial run");
  Response("record",404,"record"); Response("replay",404,"replay"); Response("reconcile",404,"reconcile");
  Response("record",408,"record"); Response("replay",429,"replay"); Response("replay",503,"replay"); Response("replay",0,"replay");

@@ -1,10 +1,7 @@
 name: CI
 
-env:
-  SM_VERSION: "1.11"
-
 permissions:
-  contents: write
+  contents: read
 
 on:
   push:
@@ -21,28 +18,31 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
 
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: version
+        id: version
         shell: bash
         run: |
           set -euo pipefail
 
           if [[ "${GITHUB_EVENT_NAME}" == "pull_request" ]]; then
-            echo "GOKZ_VERSION=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+            echo "version=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            echo "GOKZ_VERSION=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
+            echo "version=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          git fetch --tags --force
           latest_tag="$(git tag --list | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
           before_sha="${{ github.event.before }}"
           bump_kind="patch"
@@ -73,33 +73,48 @@ jobs:
             exit 1
           fi
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag "${next_tag}"
-          git push origin "refs/tags/${next_tag}"
+          echo "version=${next_tag}" >> "$GITHUB_OUTPUT"
 
-          echo "GOKZ_VERSION=${next_tag}" >> "$GITHUB_ENV"
-
-      - name: compile
+      - name: Verify SourceMod and REST in Pawn downloads
+        shell: bash
         run: |
-          sudo dpkg --add-architecture i386
-          sudo apt-get update
-          sudo apt-get install -y wget libc6:i386 lib32stdc++6 zip
-          mkdir sm
+          set -euo pipefail
+          mkdir -p sm/ripext
           cd sm
-          wget -q -O - "http://sourcemod.net/latest.php?os=linux&version=${{ env.SM_VERSION }}" | tar x -zf -
-          cp -r ../addons .
-          cd ./addons/sourcemod/scripting
-          echo "#define GOKZ_VERSION \"${GOKZ_VERSION}\"" > include/gokz/version.inc
-          for plugin in gokz-*.sp; do
-            ./spcomp "$plugin"
+          ripext=a607852767015fe358537092eba9f3611fb20b3f
+          curl --fail --location --retry 3 --proto '=https' -o sourcemod.tar.gz \
+            https://sm.alliedmods.net/smdrop/1.11/sourcemod-1.11.0-git6970-linux.tar.gz
+          curl --fail --location --retry 3 --proto '=https' -o ripext.tar.gz \
+            "https://codeload.github.com/ErikMinekus/sm-ripext/tar.gz/$ripext"
+          echo '75ebcd0e8aa7192b83ac2e21a645638261fb1bc6882ec12f8736ac6aca7c29a7  sourcemod.tar.gz' | sha256sum --check
+          echo '31949f11f12cc5c9f0bfdec610ad1c5d19526480effb67121570de526e645f1c  ripext.tar.gz' | sha256sum --check
+          tar -xzf sourcemod.tar.gz addons/sourcemod/scripting/{spcomp64,include}
+          tar -xzf ripext.tar.gz -C ripext --strip-components=3 "sm-ripext-$ripext/pawn/scripting/include"
+
+      - name: Compile release plugins, optional bridge and regression probes
+        shell: bash
+        env:
+          GOKZ_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          sdk="$PWD/sm/addons/sourcemod/scripting"
+          src="$PWD/addons/sourcemod/scripting"
+          out="$PWD/addons/sourcemod/plugins"
+          mkdir -p "$out" sm/checks
+          printf '#define GOKZ_VERSION "%s"\n' "$GOKZ_VERSION" > "$src/include/gokz/version.inc"
+          compiler=("$sdk/spcomp64" "-i$src/include" "-i$src" "-i$sdk/include" "-i$PWD/sm/ripext/include")
+          for plugin in "$src"/gokz-*.sp; do
+            "${compiler[@]}" "$plugin" "-o$out/$(basename "$plugin" .sp).smx"
           done
-          cd ../../../../
-          mkdir -p addons/sourcemod/plugins
-          mv sm/addons/sourcemod/scripting/*.smx addons/sourcemod/plugins/
+          for check in "$src"/optional/*.sp "$PWD"/tests/*.sp; do
+            "${compiler[@]}" "$check" "-o$PWD/sm/checks/$(basename "$check" .sp).smx"
+          done
+          "${compiler[@]}" "$PWD/tests/staging_queue.sp" "-o$PWD/sm/checks/staging_jump.smx" TEST_JUMP=1
 
       - name: package
         shell: bash
+        env:
+          GOKZ_VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
 
@@ -150,24 +165,54 @@ jobs:
       - name: upload-full
         uses: actions/upload-artifact@v4
         with:
-          name: gokz-top-plugins-${{ env.GOKZ_VERSION }}
-          path: dist/full/gokz-top-plugins-${{ env.GOKZ_VERSION }}/
+          name: gokz-top-plugins-${{ steps.version.outputs.version }}
+          path: dist/full/gokz-top-plugins-${{ steps.version.outputs.version }}/
           if-no-files-found: error
 
       - name: upload-upgrade
         uses: actions/upload-artifact@v4
         with:
-          name: gokz-top-plugins-${{ env.GOKZ_VERSION }}-upgrade
-          path: dist/upgrade/gokz-top-plugins-${{ env.GOKZ_VERSION }}-upgrade/
+          name: gokz-top-plugins-${{ steps.version.outputs.version }}-upgrade
+          path: dist/upgrade/gokz-top-plugins-${{ steps.version.outputs.version }}-upgrade/
           if-no-files-found: error
 
-      - name: publish-release
+      - name: Save verified release packages
         if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-packages
+          path: dist/*.zip
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GOKZ_VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-packages
+          path: dist
+
+      - name: Tag the tested commit
+        if: github.ref_type != 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$GOKZ_VERSION" -f "sha=$GITHUB_SHA"
+
+      - name: publish-release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.GOKZ_VERSION }}
           name: ${{ env.GOKZ_VERSION }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
             dist/gokz-top-plugins-${{ env.GOKZ_VERSION }}.zip
             dist/gokz-top-plugins-${{ env.GOKZ_VERSION }}-upgrade.zip

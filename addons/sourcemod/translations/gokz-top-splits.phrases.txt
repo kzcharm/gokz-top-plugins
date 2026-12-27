@@ -1,0 +1,68 @@
+"Phrases"
+{
+	"Split Progress"
+	{
+		"#format" "{1:d},{2:d},{3:s},{4:s}"
+		"en"  "{grey}Split {default}{1}{grey}/{default}{2}{grey} · {3} · Total {4}{grey}"
+		"chi" "{grey}分段 {default}{1}{grey}/{default}{2}{grey} · {3} · 累计 {4}{grey}"
+		"ru"  "{grey}Сплит {default}{1}{grey}/{default}{2}{grey} · {3} · Всего {4}{grey}"
+	}
+	"Split view on"
+	{
+		"#format" "{1:d}"
+		"en"  "{grey}Split markers {green}on{grey} · {default}{1}{grey} available · {default}!splittp [number]"
+		"chi" "{grey}分段标记已{green}开启{grey} · 共 {default}{1}{grey} 个 · {default}!splittp [编号]"
+		"ru"  "{grey}Метки сплитов {green}включены{grey} · Всего {default}{1}{grey} · {default}!splittp [номер]"
+	}
+	"Split view off"
+	{
+		"en"  "{grey}Split markers {red}off"
+		"chi" "{grey}分段标记已{red}关闭"
+		"ru"  "{grey}Метки сплитов {red}выключены"
+	}
+	"Split visited"
+	{
+		"#format" "{1:d},{2:d}"
+		"en"  "{grey}Marker {default}{1}/{2}{grey} · {default}!splittp{grey} for the next marker"
+		"chi" "{grey}分段标记 {default}{1}/{2}{grey} · 输入 {default}!splittp{grey} 前往下一处"
+		"ru"  "{grey}Метка {default}{1}/{2}{grey} · {default}!splittp{grey} для перехода к следующей"
+	}
+	"Split view usage"
+	{
+		"en"  "{yellow}Use {default}!splitview [on|off]"
+		"chi" "{yellow}用法 {default}!splitview [on|off]"
+		"ru"  "{yellow}Используйте {default}!splitview [on|off]"
+	}
+	"Split visit usage"
+	{
+		"#format" "{1:d}"
+		"en"  "{yellow}Use {default}!splittp{yellow} with a number from 1 to {1}, next or prev"
+		"chi" "{yellow}请在 {default}!splittp{yellow} 后输入 1 到 {1} 之间的编号、next 或 prev"
+		"ru"  "{yellow}После {default}!splittp{yellow} укажите число от 1 до {1}, next или prev"
+	}
+	"Split unavailable"
+	{
+		"en"  "{yellow}No split markers available for this course and mode"
+		"chi" "{yellow}当前路线和模式没有可用的分段标记"
+		"ru"  "{yellow}Для этой трассы и режима нет меток сплитов"
+	}
+	"Split running"
+	{
+		"en"  "{yellow}Finish or stop your run and unpause before teleporting"
+		"chi" "{yellow}请先完成或停止计时，并解除暂停后再传送"
+		"ru"  "{yellow}Перед телепортацией завершите или остановите забег и снимите паузу"
+	}
+	"Split locked"
+	{
+		"en"  "{yellow}You must be alive and free to move outside races and segment practice"
+		"chi" "{yellow}请先退出比赛或分段练习，并确保角色存活且可自由移动"
+		"ru"  "{yellow}Выйдите из гонки или тренировки отрезков. Персонаж должен быть жив и свободно двигаться"
+	}
+	"Split blocked"
+	{
+		"#format" "{1:d}"
+		"en"  "{yellow}No safe place to stand near marker {1}"
+		"chi" "{yellow}分段标记 {1} 附近没有安全的落脚点"
+		"ru"  "{yellow}У метки {1} нет безопасного места для телепортации"
+	}
+}

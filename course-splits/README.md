@@ -1,6 +1,6 @@
 # GOKZ.TOP course splits
 
-This directory holds the offline split review for future plugin integration. It has no server entry point and the release build does not package it. The catalog is sufficient to inspect every marker, check the timing structure and export all sections on a fresh checkout.
+This directory holds the editable main-course catalog, offline review tools and an exporter for the standalone [GOKZ.TOP splits plugin](../addons/sourcemod/scripting/gokz-top-splits.sp). The plugin reads only exported layouts. Replay recordings and review media stay off the server.
 
 ## Saved review
 
@@ -83,8 +83,45 @@ A Hammer ID alone does not imply a teleporter. For example, the four practice la
 4. Keep freely ordered rooms under a shared clock until a common exit. `kz_module`, `kz_xiaobitu` and `kz_zxp_final4` use one full-course interval. The shown path illustrates one possible order.
 5. Check every timed marker at its exact reference tick and against the other recordings in sequence. Inspect misses, stacked floors, spawn and reset discontinuities, fail returns and large skips. Demote weak markers to practice when appropriate. Update geometry, evidence, replay recipes and bounds together. Recheck the relevant media before review.
 
-## Live integration still to design and verify
+## Run on a development server
 
-Keep split timing independent of run validity. Ignore spawns, checkpoint and admin teleports, reverse crossings and repeat contacts. A map transfer needs a confirmed trigger and destination. Prefer a nearby shared gate when that identity is unavailable. Keep later timestamps after a missed marker and leave an interval unknown if either endpoint is missing. Compare a section only with the corresponding section of the player's PB for the same map, course, mode, run category and layout revision.
+Build `gokz-top-splits.sp` with the project includes, including the bundled sm-json library. Install the resulting plugin and `translations/gokz-top-splits.phrases.txt` under SourceMod. It needs GOKZ core and LocalDB, MovementAPI, SDKHooks, SDKTools and DHooks. No changes to GOKZ or AXEKZ plugins are required.
 
-The catalog has no live event hooks, revision registry, player data or PB storage. Define a stable layout revision and verify the actual movement and trigger events on a development server before enabling timing.
+Run the exporter from this directory. Omit `--map` for the whole catalog when all matching BSPs are available.
+
+```sh
+python export.py /path/to/csgo/maps --map kz_ominous2
+python ../tests/test_split_storage.py
+```
+
+Copy the generated files from `.local/exports/` to `addons/sourcemod/configs/gokz-top-splits/`. Each file contains a metadata line followed by a compact JSON definition. The exporter hashes the BSP. The server checks its file size and uses the exported SHA-256, so re-export after replacing a BSP even if its byte count stays the same. On map setup the plugin imports the seed for course 0 and reads the newest stored revision for each mode. An explicit mode overrides the shared mode `-1`, including when the override is disabled.
+
+LocalDB provides the connection. The first load needs permission to add the layout table, two nullable record columns and indexes. This plugin makes no API requests.
+
+| Backend | Layouts | Existing run table | Definition and split payload |
+| --- | --- | --- | --- |
+| Official GOKZ SQLite | `course_split` | `Times` | SQLite JSONB if available, otherwise JSON text |
+| Official GOKZ MySQL | `course_split` | `Times` | JSON |
+| AXEKZ PostgreSQL | `gokz.course_split` | `gokz.record` | JSONB |
+
+Each completed run links to its layout via `course_split_id`. The `split_times` payload contains `schema_version` and `arrival_ms`, keyed by marker. The original run time supplies the finish. AXEKZ uses the run UUID. Official GOKZ supplies no row ID in the insert notification, so the plugin requires exactly one matching new time after the start watermark. A missing notification or ambiguous match leaves the row untouched.
+
+### Reading the clocks
+
+The runner sees the section time followed by cumulative time and a signed PB delta for each. Negative means faster. Both clocks use the fastest local finish for this player, map, course, mode and style, regardless of teleport count. The comparison stays fixed from the first split through the finish. A missing or incompatible reference displays a dash, even when a slower run has splits. Chat rounds to hundredths of a second. Storage and delta calculations retain milliseconds.
+
+Only the first valid hit of each marker counts. After a missed marker, a later arrival can still be timed. An interval needs both endpoints. Missing a split never changes run validity. Resumed relays and bonuses are excluded. Test normal and fast routes, a skipped boundary and a checkpoint reset before accepting a new layout.
+
+### Reviewing timed markers
+
+Root admins can review the main course privately. `!splitview` toggles nearby numbered outlines. Cyan marks a landing, amber shows a gate and its crossing direction, and pink marks a course teleporter. Use `!splitview off` to hide the outlines.
+
+With the timer stopped, use `!splittp 2` to visit marker 2 and turn on the outlines. `!splittp` or `!splittp next` advances, and `!splittp prev` goes back. Both wrap around. On Ominous2 the three markers are the notched terrace, the deck before the bhops and the final room entrance. Practice checkpoints and the finish are excluded.
+
+The command looks for a clear, supported position facing the marker. It leaves you in place if none is available or if you are in a run, paused, racing or in segment practice.
+
+### Publishing a layout revision
+
+Increment `--revision` for every published change. Reusing an existing revision keeps the stored definition. Keep the same keys and versions for label or cosmetic changes. Default keys use the original checkpoint numbers, such as `cp1`. When renumbering, retain each surviving checkpoint's original `split_key` in the catalog and give new boundaries unused keys.
+
+If a boundary moves, increment its `split_version` in the catalog. For a one-map trial, `--revision 2 --marker-version cp1=2` overrides that version on export. Its old arrival and the adjacent section comparisons become unavailable. Other compatible arrivals remain usable. Inserting a boundary also invalidates the interval that previously spanned it. Increment `--timing-version` for a new timing scheme to invalidate all old comparisons. Publish a higher revision with `--disabled` to suspend a layout without deleting history.
